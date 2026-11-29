@@ -606,7 +606,7 @@ describe('RuleBuilderView: grouped list, search and impact', () => {
       window.dispatchEvent(unloadEvent)
       expect(unloadEvent.defaultPrevented).toBe(false)
 
-      await router.push('/data/semesters')
+    await router.push('/data/semesters')
       await flushPromises()
       expect(confirm).not.toHaveBeenCalled()
       expect(router.currentRoute.value.path).toBe('/data/semesters')
@@ -614,5 +614,56 @@ describe('RuleBuilderView: grouped list, search and impact', () => {
     } finally {
       confirm.mockRestore()
     }
+  })
+
+  it('loads grades and round-trips a grade-scoped MAIN_SUBJECT_MORNING rule', async () => {
+    const gradeList = [{ id: 2, name: '九年级', sortOrder: 1, active: true }]
+    httpMock.get.mockImplementation((url: string) => {
+      if (url === '/semesters') return Promise.resolve({ status: 200, data: semesters })
+      if (url === '/semesters/current') return Promise.resolve({ status: 200, data: semesters[0] })
+      if (url === '/teachers/options') return Promise.resolve({ data: teachers })
+      if (url === '/courses') return Promise.resolve({ data: courses })
+      if (url === '/grades') return Promise.resolve({ data: gradeList })
+      if (url === '/constraint-types') return Promise.resolve({ data: [] })
+      if (url === '/constraint-proposals/availability') {
+        return Promise.resolve({ data: { available: false } })
+      }
+      if (url === '/classes') return Promise.resolve({ data: classes })
+      if (url === '/constraints/state') {
+        return Promise.resolve({
+          data: {
+            version: 4,
+            configs: [{
+              type: 'MAIN_SUBJECT_MORNING',
+              params: {},
+              weight: 55,
+              hard: false,
+              enabled: true,
+              entries: [{
+                id: 99,
+                params: { courseId: 9, gradeId: 2, beforePeriodNo: 4 },
+                enabled: true,
+                hard: false,
+                weight: null,
+                groupKey: 'pt-grade-morning:0',
+              }],
+            }],
+          },
+        })
+      }
+      if (url === '/semesters/1/periods') return Promise.resolve({ data: periodRows })
+      return Promise.resolve({ data: [] })
+    })
+
+    const wrapper = await mountView()
+    expect(wrapper.get('[data-testid="rule-sentence"]').text()).toContain('九年级 数学 排在上午（前 4 节）')
+    await wrapper.get('[data-testid="rule-edit"]').trigger('click')
+    await flushPromises()
+    const scopeSelect = wrapper
+      .findAllComponents({ name: 'ElSelect' })
+      .find((component) => component.attributes('data-testid') === 'rule-course-scope')
+    expect(scopeSelect).toBeTruthy()
+    expect(scopeSelect?.props('modelValue')).toBe('grade:2')
+    wrapper.unmount()
   })
 })

@@ -11,6 +11,8 @@ public final class ConstraintParams {
 
     public static final String COURSE_ID = "courseId";
     public static final String TEACHER_ID = "teacherId";
+    public static final String GRADE_ID = "gradeId";
+    public static final String CLASS_ID = "classId";
     public static final String DAY_OF_WEEK = "dayOfWeek";
     public static final String PERIOD_NO = "periodNo";
 
@@ -22,6 +24,14 @@ public final class ConstraintParams {
 
     public static Long teacherId(Map<String, Object> entry) {
         return ConstraintSettings.longValue(entry.get(TEACHER_ID));
+    }
+
+    public static Long gradeId(Map<String, Object> entry) {
+        return ConstraintSettings.longValue(entry.get(GRADE_ID));
+    }
+
+    public static Long classId(Map<String, Object> entry) {
+        return ConstraintSettings.longValue(entry.get(CLASS_ID));
     }
 
     public static Integer dayOfWeek(Map<String, Object> entry) {

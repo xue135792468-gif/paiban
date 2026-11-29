@@ -21,5 +21,10 @@ public record ConstraintContext(Map<Long, PeriodView> periods,
 
     public record TeacherView(long id, String name, String subject) {}
 
-    public record ClassView(long id, String name, int studentCount, Long headTeacherId) {}
+    public record ClassView(long id, String name, int studentCount, Long headTeacherId, Long gradeId) {
+
+        public ClassView(long id, String name, int studentCount, Long headTeacherId) {
+            this(id, name, studentCount, headTeacherId, null);
+        }
+    }
 }

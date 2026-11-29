@@ -89,7 +89,7 @@ public class RuleImpactService {
     private enum Mode { ALL, CLASS, TEACHER, COURSE }
 
     /** What one requirement entry matches; an empty slot set means "every slot". */
-    private record EntryScope(Mode mode, Set<Long> ids, Set<String> slots) {
+    private record EntryScope(Mode mode, Set<Long> ids, Set<Long> scopedClassIds, Set<String> slots) {
 
         boolean matches(DraftLesson lesson, Period period) {
             if (period == null || !slotMatches(slots, period.getDayOfWeek(), period.getPeriodNo())) {
@@ -99,7 +99,8 @@ public class RuleImpactService {
                 case ALL -> true;
                 case CLASS -> ids.contains(lesson.getAdminClassId());
                 case TEACHER -> ids.contains(lesson.getTeacherId());
-                case COURSE -> ids.isEmpty() || ids.contains(lesson.getCourseId());
+                case COURSE -> (ids.isEmpty() || ids.contains(lesson.getCourseId()))
+                        && (scopedClassIds == null || scopedClassIds.contains(lesson.getAdminClassId()));
             };
         }
     }
@@ -115,6 +116,7 @@ public class RuleImpactService {
     private final TeacherRepository teachers;
     private final CourseRepository courses;
     private final AssignmentRepository assignments;
+    private final RuleGroupExpander groupExpander;
 
     public RuleImpactService(
             ConstraintConfigService configs,
@@ -124,7 +126,8 @@ public class RuleImpactService {
             AdminClassRepository adminClasses,
             TeacherRepository teachers,
             CourseRepository courses,
-            AssignmentRepository assignments) {
+            AssignmentRepository assignments,
+            RuleGroupExpander groupExpander) {
         this.configs = configs;
         this.drafts = drafts;
         this.draftLessons = draftLessons;
@@ -133,6 +136,7 @@ public class RuleImpactService {
         this.teachers = teachers;
         this.courses = courses;
         this.assignments = assignments;
+        this.groupExpander = groupExpander;
     }
 
     @Transactional(readOnly = true)
@@ -162,19 +166,20 @@ public class RuleImpactService {
 
         List<Assignment> activeAssignments = assignments.findBySemesterIdAndDeletedAtIsNull(resolved);
         Map<Long, Set<Long>> classesByTeacher = new LinkedHashMap<>();
-        Map<Long, Set<Long>> classesByCourse = new LinkedHashMap<>();
-        Map<Long, Set<Long>> teachersByCourse = new LinkedHashMap<>();
+        Map<Long, Set<Long>> classesByGrade = new LinkedHashMap<>();
+        for (AdminClass row : classRows) {
+            if (row.getGradeId() != null) {
+                classesByGrade.computeIfAbsent(row.getGradeId(), key -> new LinkedHashSet<>())
+                        .add(row.getId());
+            }
+        }
         for (Assignment assignment : activeAssignments) {
             classesByTeacher.computeIfAbsent(assignment.getTeacherId(), key -> new LinkedHashSet<>())
                     .add(assignment.getAdminClassId());
-            classesByCourse.computeIfAbsent(assignment.getCourseId(), key -> new LinkedHashSet<>())
-                    .add(assignment.getAdminClassId());
-            teachersByCourse.computeIfAbsent(assignment.getCourseId(), key -> new LinkedHashSet<>())
-                    .add(assignment.getTeacherId());
         }
 
-        Scope scope = scopeOf(rules, classNames.keySet(), teacherNames.keySet(), courseNames.keySet(),
-                classesByTeacher, classesByCourse, teachersByCourse);
+        Scope scope = scopeOf(resolved, rules, classNames.keySet(), teacherNames.keySet(),
+                courseNames.keySet(), classesByTeacher, classesByGrade, activeAssignments);
         List<ImpactSlotDto> slotDtos = slotDtos(scope.slots(), periodRows);
 
         TimetableDraft draft = latestDraft(resolved);
@@ -223,13 +228,14 @@ public class RuleImpactService {
     }
 
     private Scope scopeOf(
+            Long semesterId,
             List<ConstraintConfigRequest> rules,
             Set<Long> allClassIds,
             Set<Long> allTeacherIds,
             Set<Long> allCourseIds,
             Map<Long, Set<Long>> classesByTeacher,
-            Map<Long, Set<Long>> classesByCourse,
-            Map<Long, Set<Long>> teachersByCourse) {
+            Map<Long, Set<Long>> classesByGrade,
+            List<Assignment> activeAssignments) {
         Set<Long> classes = new TreeSet<>();
         Set<Long> teachers = new TreeSet<>();
         Set<String> slots = new LinkedHashSet<>();
@@ -239,16 +245,20 @@ public class RuleImpactService {
             if (type == null || type.isRetired()) {
                 continue;
             }
-            for (Map<String, Object> params : paramsOf(rule)) {
-                EntryImpact impact = entryImpact(type, params, allClassIds, allTeacherIds,
-                        allCourseIds, classesByTeacher, classesByCourse, teachersByCourse);
-                if (impact == null) {
-                    continue;
+            List<List<Map<String, Object>>> expanded =
+                    groupExpander.expandAll(semesterId, paramsOf(rule));
+            for (List<Map<String, Object>> groupRows : expanded) {
+                for (Map<String, Object> params : groupRows) {
+                    EntryImpact impact = entryImpact(type, params, allClassIds, allTeacherIds,
+                            allCourseIds, classesByTeacher, classesByGrade, activeAssignments);
+                    if (impact == null) {
+                        continue;
+                    }
+                    scopes.add(impact.scope());
+                    classes.addAll(impact.classes());
+                    teachers.addAll(impact.teachers());
+                    slots.addAll(impact.scope().slots());
                 }
-                scopes.add(impact.scope());
-                classes.addAll(impact.classes());
-                teachers.addAll(impact.teachers());
-                slots.addAll(impact.scope().slots());
             }
         }
         return new Scope(List.copyOf(classes), List.copyOf(teachers), slots, scopes);
@@ -261,10 +271,11 @@ public class RuleImpactService {
             Set<Long> allTeacherIds,
             Set<Long> allCourseIds,
             Map<Long, Set<Long>> classesByTeacher,
-            Map<Long, Set<Long>> classesByCourse,
-            Map<Long, Set<Long>> teachersByCourse) {
+            Map<Long, Set<Long>> classesByGrade,
+            List<Assignment> activeAssignments) {
         Long teacherId = asLong(params.get("teacherId"));
         Long classId = asLong(params.get("classId"));
+        Long gradeId = asLong(params.get("gradeId"));
         Long courseId = asLong(params.get("courseId"));
         Set<String> slots = slotsOf(params);
         Set<Long> classes = new LinkedHashSet<>();
@@ -273,18 +284,50 @@ public class RuleImpactService {
         if (teacherId != null) {
             teachers.add(teacherId);
             classes.addAll(classesByTeacher.getOrDefault(teacherId, Set.of()));
-            return new EntryImpact(new EntryScope(Mode.TEACHER, Set.of(teacherId), slots),
+            return new EntryImpact(new EntryScope(Mode.TEACHER, Set.of(teacherId), null, slots),
+                    classes, teachers);
+        }
+        if (COURSE_TARGETS.contains(type)) {
+            if (courseId == null && (type == ConstraintType.COURSE_UNAVAILABLE
+                    || type == ConstraintType.CONSECUTIVE_LESSONS
+                    || type == ConstraintType.MAIN_SUBJECT_MORNING)) {
+                return null;
+            }
+            Set<Long> scopedClassIds = null;
+            if (type.supportsCourseScopeNarrowing()) {
+                if (classId != null && gradeId != null) {
+                    return null;
+                }
+                if (classId != null) {
+                    scopedClassIds = Set.of(classId);
+                } else if (gradeId != null) {
+                    scopedClassIds = classesByGrade.getOrDefault(gradeId, Set.of());
+                }
+            }
+            Set<Long> targetCourses = courseId != null ? Set.of(courseId) : Set.copyOf(allCourseIds);
+            if (courseId == null && scopedClassIds == null) {
+                classes.addAll(allClassIds);
+                teachers.addAll(allTeacherIds);
+            } else {
+                for (Assignment assignment : activeAssignments) {
+                    if (courseId != null && !courseId.equals(assignment.getCourseId())) {
+                        continue;
+                    }
+                    if (scopedClassIds != null
+                            && !scopedClassIds.contains(assignment.getAdminClassId())) {
+                        continue;
+                    }
+                    classes.add(assignment.getAdminClassId());
+                    teachers.add(assignment.getTeacherId());
+                }
+            }
+            return new EntryImpact(
+                    new EntryScope(Mode.COURSE, targetCourses, scopedClassIds, slots),
                     classes, teachers);
         }
         if (classId != null) {
             classes.add(classId);
-            return new EntryImpact(new EntryScope(Mode.CLASS, Set.of(classId), slots),
-                    classes, teachers);
-        }
-        if (courseId != null) {
-            classes.addAll(classesByCourse.getOrDefault(courseId, Set.of()));
-            teachers.addAll(teachersByCourse.getOrDefault(courseId, Set.of()));
-            return new EntryImpact(new EntryScope(Mode.COURSE, Set.of(courseId), slots),
+            return new EntryImpact(new EntryScope(Mode.CLASS, Set.of(classId), null, slots),
                     classes, teachers);
         }
 
@@ -292,28 +335,17 @@ public class RuleImpactService {
             teachers.addAll(allTeacherIds);
             allTeacherIds.forEach(id ->
                     classes.addAll(classesByTeacher.getOrDefault(id, Set.of())));
-            return new EntryImpact(new EntryScope(Mode.TEACHER, Set.copyOf(allTeacherIds), slots),
-                    classes, teachers);
-        }
-        if (COURSE_TARGETS.contains(type)) {
-            if (type == ConstraintType.COURSE_UNAVAILABLE
-                    || type == ConstraintType.CONSECUTIVE_LESSONS
-                    || type == ConstraintType.MAIN_SUBJECT_MORNING) {
-                return null;
-            }
-            classes.addAll(allClassIds);
-            teachers.addAll(allTeacherIds);
-            return new EntryImpact(new EntryScope(Mode.COURSE, Set.copyOf(allCourseIds), slots),
+            return new EntryImpact(new EntryScope(Mode.TEACHER, Set.copyOf(allTeacherIds), null, slots),
                     classes, teachers);
         }
         if (CLASS_TARGETS.contains(type)) {
             classes.addAll(allClassIds);
             if (type == ConstraintType.CLASS_GAP_MINIMIZED) {
-                return new EntryImpact(new EntryScope(Mode.ALL, Set.of(), Set.of()),
+                return new EntryImpact(new EntryScope(Mode.ALL, Set.of(), null, Set.of()),
                         classes, teachers);
             }
             teachers.addAll(allTeacherIds);
-            return new EntryImpact(new EntryScope(Mode.ALL, Set.of(), slots), classes, teachers);
+            return new EntryImpact(new EntryScope(Mode.ALL, Set.of(), null, slots), classes, teachers);
         }
         return null;
     }
@@ -391,7 +423,8 @@ public class RuleImpactService {
                         teacher.getId(), teacher.getName(), teacher.getSubject())));
         Map<Long, ConstraintContext.ClassView> classMap = new HashMap<>();
         classRows.forEach(item -> classMap.put(item.getId(), new ConstraintContext.ClassView(
-                item.getId(), item.getName(), item.getStudentCount(), item.getHeadTeacherId())));
+                item.getId(), item.getName(), item.getStudentCount(), item.getHeadTeacherId(),
+                item.getGradeId())));
         ConstraintContext context = new ConstraintContext(
                 periodMap, courseMap, teacherMap, classMap, settings);
         List<LessonView> views = lessons.stream()

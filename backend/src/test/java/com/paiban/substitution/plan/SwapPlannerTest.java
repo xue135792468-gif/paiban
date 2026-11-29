@@ -99,6 +99,62 @@ class SwapPlannerTest {
     }
 
     @Test
+    void gradeScopedCourseUnavailableBlocksSwapOnlyInThatGrade() throws Exception {
+        ObjectMapper mapper = new ObjectMapper();
+        long grade9 = 90L;
+        long grade7 = 70L;
+        ConstraintConfig cfg = config(ConstraintType.COURSE_UNAVAILABLE, true, 100, mapper);
+        ConstraintEntry gradeBan = new ConstraintEntry();
+        gradeBan.setType(ConstraintType.COURSE_UNAVAILABLE.name());
+        gradeBan.setCreatedAt(Instant.EPOCH);
+        gradeBan.setEnabled(true);
+        gradeBan.setHard(true);
+        gradeBan.setParamsJson(mapper.writeValueAsString(
+                Map.of("courseId", 1L, "gradeId", grade9, "dayOfWeek", 1, "periodNo", 2)));
+        ConstraintSettings settings = ConstraintSettings.from(
+                List.of(config(ConstraintType.TEACHER_CONFLICT, true, 100, mapper),
+                        config(ConstraintType.CLASS_CONFLICT, true, 100, mapper),
+                        cfg),
+                List.of(gradeBan), mapper);
+
+        PlanFixtures.Builder b9 = PlanFixtures.builder()
+                .adminClass(CLASS_1, "九（1）班", 45, null, grade9)
+                .adminClass(CLASS_2, "七（1）班", 45, null, grade7)
+                .teacher(1, "张老师", "数学")
+                .teacher(2, "李老师", "语文")
+                .course(1, "数学", null)
+                .course(2, "语文", null)
+                .settings(settings);
+        long math9 = b9.addLesson(CLASS_1, 1, 1, 1, 1);
+        b9.addLesson(CLASS_1, 2, 2, 1, 2);
+        PlanSnapshot snapshot = b9.build();
+
+        PlanningResult blocked = SwapPlanner.plan(
+                snapshot,
+                new SwapPlanner.Request(CLASS_1, math9, PlanFixtures.date(1), PlanFixtures.periodId(1, 2)),
+                SwapPlanner.Options.defaults());
+        assertThat(blocked.candidates()).isEmpty();
+        assertThat(blocked.diagnoses()).extracting(PlanDiagnosis::code)
+                .contains("COURSE_UNAVAILABLE");
+
+        PlanFixtures.Builder b7 = PlanFixtures.builder()
+                .adminClass(CLASS_1, "九（1）班", 45, null, grade9)
+                .adminClass(CLASS_2, "七（1）班", 45, null, grade7)
+                .teacher(1, "张老师", "数学")
+                .teacher(2, "李老师", "语文")
+                .course(1, "数学", null)
+                .course(2, "语文", null)
+                .settings(settings);
+        long math7b = b7.addLesson(CLASS_2, 1, 1, 1, 1);
+        b7.addLesson(CLASS_2, 2, 2, 1, 2);
+        PlanningResult allowed = SwapPlanner.plan(
+                b7.build(),
+                new SwapPlanner.Request(CLASS_2, math7b, PlanFixtures.date(1), PlanFixtures.periodId(1, 2)),
+                SwapPlanner.Options.defaults());
+        assertThat(allowed.candidates()).isNotEmpty();
+    }
+
+    @Test
     void findsACrossDayCycleAndKeepsEachDaysLessonCount() {
         PlanFixtures.Builder builder = base();
         long fridayFirst = builder.addLesson(CLASS_1, 1, 1, 5, 1);

@@ -499,9 +499,12 @@ public final class SwapPlanner {
                     lesson.entryId(), target.id()));
             return false;
         }
+        var adminClass = snapshot.classes().get(lesson.classId());
+        Long gradeId = adminClass == null ? null : adminClass.gradeId();
         Control courseUnavailable = settings.match(ConstraintType.COURSE_UNAVAILABLE,
                 entry -> ConstraintEntryMatcher.courseSlot(
-                        entry, lesson.courseId(), target.dayOfWeek(), target.periodNo()));
+                        entry, lesson.courseId(), lesson.classId(), gradeId,
+                        target.dayOfWeek(), target.periodNo()));
         if (courseUnavailable != null && courseUnavailable.hard()) {
             reasons.add(new PlanDiagnosis("COURSE_UNAVAILABLE",
                     "该课程在 " + label + " 禁排", lesson.entryId(), target.id()));

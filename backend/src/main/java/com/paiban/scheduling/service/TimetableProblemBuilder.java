@@ -122,7 +122,8 @@ public class TimetableProblemBuilder {
                             teacher == null ? null : teacher.subject(),
                             course != null && course.allowConsecutive(),
                             studentCount,
-                            index);
+                            index,
+                            adminClass == null ? null : adminClass.gradeId());
                     // A fixed fact, not a user lock: the period may not move, but the new
                     // draft does not inherit a "locked" marker the user never set.
                     lesson.setPeriod(slot);
@@ -144,7 +145,8 @@ public class TimetableProblemBuilder {
                         teacher == null ? null : teacher.subject(),
                         course != null && course.allowConsecutive(),
                         studentCount,
-                        index);
+                        index,
+                        adminClass == null ? null : adminClass.gradeId());
                 if (baselinePeriods != null && !baselinePeriods.isEmpty()) {
                     PeriodSlot proposed = baselinePeriods.poll();
                     if (!settings.classUnavailable(assignment.getAdminClassId(),
@@ -220,7 +222,8 @@ public class TimetableProblemBuilder {
                             teacher == null ? null : teacher.subject(),
                             course != null && course.allowConsecutive(),
                             row.studentCount(),
-                            index);
+                            index,
+                            adminClass == null ? null : adminClass.gradeId());
                     lesson.setPeriod(slot);
                     lesson.setLockedPeriodId(slot.getId());
                     lesson.setLocked(row.locked());
@@ -239,7 +242,8 @@ public class TimetableProblemBuilder {
                         teacher == null ? null : teacher.subject(),
                         course != null && course.allowConsecutive(),
                         row.studentCount(),
-                        index);
+                        index,
+                        adminClass == null ? null : adminClass.gradeId());
                 if (row.locked()) {
                     if (slot == null) {
                         throw new IllegalStateException(

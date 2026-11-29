@@ -4,7 +4,7 @@
 
 **Blocked by:** None (can start immediately)
 
-**Status:** ready-for-agent
+**Status:** in-progress
 
 参考：[正式规格](../spec.md)、[ADR-0039](../../../docs/adr/0039-course-fixed-slot-fixed-activity-and-ai-grounding.md)
 

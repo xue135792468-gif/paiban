@@ -111,6 +111,7 @@ const names: RuleNames = {
   teacher: (id) => (id === 7 ? '王老师' : `教师${id}`),
   course: (id) => (id === 9 ? '数学' : `课程${id}`),
   klass: (id) => (id === 3 ? '八年级1班' : `班级${id}`),
+  grade: (id) => (id === 2 ? '九年级' : `年级${id}`),
   teacherGroup: (id) => (id === 12 ? '教导主任' : `教师组${id}`),
   courseGroup: (id) => (id === 21 ? '技能课' : `课程组${id}`),
   timeGroup: (id) => (id === 3 ? '上午' : `时间组${id}`),
@@ -1174,5 +1175,107 @@ describe('grouping and search', () => {
     expect(cardMatches(course, '数学', names)).toBe(true)
     expect(cardMatches(school, '全校', names)).toBe(true)
     expect(cardMatches(school, '九', names)).toBe(false)
+  })
+})
+
+describe('high-frequency course rules: gradeId and classId scope narrowing', () => {
+  const options = { allClassIds: [1, 2, 3] }
+
+  it('marks only the 3 high-frequency course rules as allowCourseScope', () => {
+    expect(RULE_SPECS[COURSE_UNAVAILABLE].allowCourseScope).toBe(true)
+    expect(RULE_SPECS[MAIN_SUBJECT_MORNING].allowCourseScope).toBe(true)
+    expect(RULE_SPECS[COURSE_MAX_PER_DAY].allowCourseScope).toBe(true)
+    expect(RULE_SPECS[SAME_COURSE_ONCE_PER_DAY].allowCourseScope).toBe(false)
+    expect(RULE_SPECS[COURSE_SPREAD].allowCourseScope).toBe(false)
+    expect(RULE_SPECS[CONSECUTIVE_LESSONS].allowCourseScope).toBe(false)
+    expect(RULE_SPECS[PE_LAST_PERIOD_AVOID].allowCourseScope).toBe(false)
+  })
+
+  it('round-trips COURSE_UNAVAILABLE, MAIN_SUBJECT_MORNING and COURSE_MAX_PER_DAY with gradeId and classId', () => {
+    const cards = [
+      cardFromInputs([{
+        type: COURSE_UNAVAILABLE, courseId: 9, gradeId: 2, days: [5], periodNos: [1, 2], strength: 'HARD',
+      }]),
+      cardFromInputs([{
+        type: MAIN_SUBJECT_MORNING, courseId: 9, classId: 3, amount: 3, strength: 'SOFT',
+      }]),
+      cardFromInputs([{
+        type: COURSE_MAX_PER_DAY, courseId: 9, gradeId: 2, amount: 1, strength: 'HARD',
+      }]),
+      cardFromInputs([{
+        type: COURSE_MAX_PER_DAY, amount: 2, gradeId: 2, strength: 'SOFT',
+      }]),
+    ]
+
+    expect(describeRule(cards[0].sentences[0], names)).toBe('九年级 数学 不排在 周五第 1、2 节')
+    expect(describeRule(cards[1].sentences[0], names)).toBe('八年级1班 数学 排在上午（前 3 节）')
+    expect(describeRule(cards[2].sentences[0], names)).toBe('九年级 数学 每天最多 1 节')
+    expect(describeRule(cards[3].sentences[0], names)).toBe('九年级 全部课程 每天最多 2 节')
+    expect(cardTarget(cards[0])).toBe('COURSE')
+    expect(cardTarget(cards[1])).toBe('COURSE')
+
+    const payload = configsFromCards([], cards, { classIds: [1, 2, 3] })
+    expect(payload.find((c) => c.type === 'COURSE_UNAVAILABLE')?.entries?.map((e) => e.params))
+      .toEqual([
+        { courseId: 9, gradeId: 2, dayOfWeek: 5, periodNo: 1 },
+        { courseId: 9, gradeId: 2, dayOfWeek: 5, periodNo: 2 },
+      ])
+    expect(payload.find((c) => c.type === 'MAIN_SUBJECT_MORNING')?.entries?.[0].params)
+      .toEqual({ courseId: 9, classId: 3, beforePeriodNo: 3 })
+    expect(payload.find((c) => c.type === 'COURSE_MAX_PER_DAY')?.entries?.map((e) => e.params))
+      .toEqual([
+        { courseId: 9, gradeId: 2, maxPerDay: 1 },
+        { gradeId: 2, maxPerDay: 2 },
+      ])
+
+    const dtos: ConstraintConfigDto[] = payload.map((req) => ({
+      type: req.type,
+      params: {},
+      weight: req.weight ?? 100,
+      hard: req.hard ?? true,
+      enabled: req.enabled ?? true,
+      entries: (req.entries ?? []).map((row, idx) => ({
+        id: idx + 1,
+        params: row.params,
+        enabled: row.enabled ?? true,
+        hard: row.hard ?? null,
+        weight: row.weight ?? null,
+        groupKey: row.groupKey ?? null,
+      })),
+    }))
+    const reloaded = cardsFromState(dtos, options)
+    expect(reloaded).toHaveLength(4)
+    const unavailable = reloaded.find((c) => c.sentences[0].type === COURSE_UNAVAILABLE)!
+    const morning = reloaded.find((c) => c.sentences[0].type === MAIN_SUBJECT_MORNING)!
+    const maxCourse = reloaded.find(
+      (c) => c.sentences[0].type === COURSE_MAX_PER_DAY && c.sentences[0].courseId === 9,
+    )!
+    const maxAll = reloaded.find(
+      (c) => c.sentences[0].type === COURSE_MAX_PER_DAY && c.sentences[0].courseId === null,
+    )!
+    expect(unavailable.sentences[0].gradeId).toBe(2)
+    expect(unavailable.sentences[0].classId).toBeNull()
+    expect(morning.sentences[0].classId).toBe(3)
+    expect(morning.sentences[0].gradeId).toBeNull()
+    expect(maxCourse.sentences[0].gradeId).toBe(2)
+    expect(maxAll.sentences[0].gradeId).toBe(2)
+    expect(maxAll.sentences[0].courseId).toBeNull()
+  })
+
+  it('refuses unrepresentable rows specifying both gradeId and classId or scope on low-frequency rules', () => {
+    const invalid = cardsFromState([
+      config('COURSE_MAX_PER_DAY', [
+        entry(1, { courseId: 9, gradeId: 2, classId: 3, maxPerDay: 1 }),
+      ]),
+      config('COURSE_SPREAD', [
+        entry(2, { courseId: 9, gradeId: 2 }),
+      ]),
+    ], options)
+    expect(invalid).toHaveLength(0)
+
+    const lowFreq = compileRule({
+      type: COURSE_SPREAD, courseId: 9, gradeId: 2, classId: 3, strength: 'SOFT',
+    })
+    expect(entriesOf(lowFreq)[0].params).toEqual({ courseId: 9 })
   })
 })

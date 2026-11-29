@@ -73,7 +73,11 @@ public final class PlanFixtures {
         }
 
         public Builder adminClass(long id, String name, int studentCount, Long headTeacherId) {
-            classes.put(id, new ClassView(id, name, studentCount, headTeacherId));
+            return adminClass(id, name, studentCount, headTeacherId, null);
+        }
+
+        public Builder adminClass(long id, String name, int studentCount, Long headTeacherId, Long gradeId) {
+            classes.put(id, new ClassView(id, name, studentCount, headTeacherId, gradeId));
             return this;
         }
 

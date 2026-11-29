@@ -559,7 +559,8 @@ public class DraftValidator {
                         new ConstraintContext.ClassView(
                                 adminClass.getId(), adminClass.getName(),
                                 adminClass.getStudentCount(),
-                                adminClass.getHeadTeacherId())));
+                                adminClass.getHeadTeacherId(),
+                                adminClass.getGradeId())));
 
         // One snapshot builder for every entry point: the same type rows and entry
         // rows the solver and the substitution verifier read.

@@ -20,6 +20,7 @@ export interface FormSentence {
    */
   subjectKind: SubjectKind | null
   classId: number | null
+  gradeId: number | null
   teacherId: number | null
   courseId: number | null
   days: number[]
@@ -54,6 +55,9 @@ function subjectKindOf(
   if (teacherId !== null) {
     return 'TEACHER'
   }
+  if (type && RULE_SPECS[type].target === 'COURSE') {
+    return 'ALL_COURSES'
+  }
   if (classId !== null) {
     return 'CLASS'
   }
@@ -86,6 +90,7 @@ export function formSentenceFrom(sentence: RuleSentence): FormSentence {
       sentence.courseGroupId,
     ),
     classId: sentence.classId,
+    gradeId: sentence.gradeId ?? null,
     teacherId: sentence.teacherId,
     courseId: sentence.courseId,
     days: [...sentence.days],
@@ -105,6 +110,7 @@ export function blankFormSentence(): FormSentence {
     type: null,
     subjectKind: null,
     classId: null,
+    gradeId: null,
     teacherId: null,
     courseId: null,
     days: [],
@@ -127,6 +133,7 @@ export function formSentenceInput(sentence: FormSentence): RuleInput | null {
   return {
     type: sentence.type,
     classId: sentence.classId,
+    gradeId: sentence.gradeId ?? null,
     teacherId: sentence.teacherId,
     courseId: sentence.courseId,
     teacherGroupId: sentence.teacherGroupId,

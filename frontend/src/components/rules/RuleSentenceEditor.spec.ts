@@ -14,6 +14,7 @@ const periods: PeriodOption[] = [1, 3, 5].flatMap((day) => [
 ])
 
 const teachers = [{ id: 7, name: '王老师' }]
+const grades = [{ id: 2, name: '九年级' }]
 const classes = [{ id: 1, name: '九（1）班' }]
 const courses = [
   { id: 9, name: '数学' },
@@ -36,6 +37,7 @@ function mountForm(
     props: {
       initial,
       teachers,
+      grades,
       classes,
       courses,
       days: [1, 3, 5],
@@ -383,6 +385,36 @@ describe('RuleSentenceEditor: time groups (ticket 06)', () => {
 
     expect(wrapper.find('[data-testid="rule-time-group"]').exists()).toBe(false)
     expect(wrapper.find('[data-testid="rule-days"]').exists()).toBe(true)
+    wrapper.unmount()
+  })
+})
+
+describe('RuleSentenceEditor: course scope narrowing (ticket 02)', () => {
+  it('shows 适用范围 only for the 3 high-frequency course rules and hides it on low-frequency ones', async () => {
+    const wrapper = mountForm()
+    await setSelect(wrapper, 'rule-subject', 'course:9')
+
+    await setSelect(wrapper, 'rule-type', 'MAIN_SUBJECT_MORNING')
+    expect(wrapper.find('[data-testid="rule-course-scope"]').exists()).toBe(true)
+
+    await setSelect(wrapper, 'rule-course-scope', 'grade:2')
+    expect(wrapper.find('[data-testid="rule-preview"]').text()).toContain('九年级 数学 排在上午')
+
+    await setSelect(wrapper, 'rule-type', 'COURSE_UNAVAILABLE')
+    expect(wrapper.find('[data-testid="rule-course-scope"]').exists()).toBe(true)
+    expect(select(wrapper, 'rule-course-scope').props('modelValue')).toBe('grade:2')
+
+    await setSelect(wrapper, 'rule-course-scope', 'class:1')
+    await setSelect(wrapper, 'rule-days', [5])
+    await setPeriods(wrapper, [1])
+    expect(wrapper.find('[data-testid="rule-preview"]').text()).toContain('九（1）班 数学 不排在 周五第 1 节')
+
+    await setSelect(wrapper, 'rule-type', 'COURSE_MAX_PER_DAY')
+    expect(wrapper.find('[data-testid="rule-course-scope"]').exists()).toBe(true)
+
+    await setSelect(wrapper, 'rule-type', 'COURSE_SPREAD')
+    expect(wrapper.find('[data-testid="rule-course-scope"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="rule-preview"]').text()).toBe('预览：数学 分散到不同天')
     wrapper.unmount()
   })
 })

@@ -377,9 +377,14 @@ public final class ConstraintProposalNormalizer {
         return "「" + type.getDisplayName() + "」不支持自然语言建议，请手动设置";
     }
 
-    /** True when the type's own parameter schema carries a classId scope. */
+    /**
+     * True when natural-language normalization actually resolves and populates {@code classId}.
+     * Course-rule narrowing via AI is wired in Ticket 04; keeping this guard prevents silently
+     * widening a class-scoped NL course request before NL normalization reads {@code className}.
+     */
     private static boolean supportsClassScope(ConstraintType type) {
-        return type.getParams().stream().anyMatch(param -> "classId".equals(param.name()));
+        return type == ConstraintType.CLASS_MAX_PER_DAY
+                || type == ConstraintType.CLASS_UNAVAILABLE;
     }
 
     /** The choices the server can show for names the model left unresolved. */

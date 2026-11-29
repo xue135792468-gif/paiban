@@ -10,6 +10,7 @@
       :index="index"
       :removable="sentences.length > 1"
       :teachers="teachers"
+      :grades="grades"
       :classes="classes"
       :courses="courses"
       :days="days"
@@ -76,6 +77,7 @@ import {
 const props = defineProps<{
   initial: RuleCard | null
   teachers: OptionItem[]
+  grades?: OptionItem[]
   classes: OptionItem[]
   courses: OptionItem[]
   days: number[]
@@ -106,6 +108,7 @@ const names = computed<RuleNames>(() => ({
   teacher: (id: number) => props.teachers.find((item) => item.id === id)?.name ?? `教师${id}`,
   course: (id: number) => props.courses.find((item) => item.id === id)?.name ?? `课程${id}`,
   klass: (id: number) => props.classes.find((item) => item.id === id)?.name ?? `班级${id}`,
+  grade: (id: number) => props.grades?.find((item) => item.id === id)?.name ?? `年级${id}`,
   teacherGroup: (id: number) => props.teacherGroups?.find((item) => item.id === id)?.name ?? '教师组',
   courseGroup: (id: number) => props.courseGroups?.find((item) => item.id === id)?.name ?? '课程组',
   timeGroup: (id: number) => props.timeGroups?.find((item) => item.id === id)?.name ?? '时间组',

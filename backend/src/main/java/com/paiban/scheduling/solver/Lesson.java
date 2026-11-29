@@ -23,6 +23,7 @@ public class Lesson {
     private String courseName;
     private Long teacherId;
     private Long adminClassId;
+    private Long gradeId;
     private Long headTeacherId;
     private String teacherSubject;
     private boolean allowConsecutive;
@@ -56,12 +57,20 @@ public class Lesson {
     public Lesson(Long id, Long assignmentId, Long courseId, String courseName, Long teacherId,
                   Long adminClassId, Long headTeacherId, String teacherSubject,
                   boolean allowConsecutive, int studentCount, int lessonIndex) {
+        this(id, assignmentId, courseId, courseName, teacherId, adminClassId,
+                headTeacherId, teacherSubject, allowConsecutive, studentCount, lessonIndex, null);
+    }
+
+    public Lesson(Long id, Long assignmentId, Long courseId, String courseName, Long teacherId,
+                  Long adminClassId, Long headTeacherId, String teacherSubject,
+                  boolean allowConsecutive, int studentCount, int lessonIndex, Long gradeId) {
         this.id = id;
         this.assignmentId = assignmentId;
         this.courseId = courseId;
         this.courseName = courseName;
         this.teacherId = teacherId;
         this.adminClassId = adminClassId;
+        this.gradeId = gradeId;
         this.headTeacherId = headTeacherId;
         this.teacherSubject = teacherSubject;
         this.allowConsecutive = allowConsecutive;
