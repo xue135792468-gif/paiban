@@ -382,4 +382,36 @@ describe('DraftGrid', () => {
     expect(card.classes()).toContain('highlight')
     expect(card.attributes('data-highlighted')).toBe('true')
   })
+
+  it('固定活动占位在草稿格直接显示活动名称并拦截拖放', async () => {
+    const wrapper = mountGrid({
+      draggable: true,
+      draggedLessonId: 9,
+      blockedPeriods: { 101: '全校规则' },
+      blockedActivities: { 101: '全体教师会议' },
+      targets: { 101: { available: true, conflicts: [] } },
+    })
+
+    const cell = wrapper.get('.cell')
+    expect(cell.text()).toContain('全体教师会议')
+    expect(cell.text()).not.toContain('不上课')
+    expect(cell.attributes('title')).toBe('全校规则（全体教师会议）')
+    expect(cell.classes()).toContain('invalid-target')
+    await cell.trigger('drop')
+    expect(wrapper.emitted('drop-cell')).toBeUndefined()
+  })
+
+  it('固定活动占位被既有课程占用时提示具体活动名称并可拖走', async () => {
+    const wrapper = mountGrid({
+      lessons: [lesson(1, 1, 1)],
+      draggable: true,
+      blockedPeriods: { 101: '指定班级规则（本班）' },
+      blockedActivities: { 101: '班会' },
+    })
+
+    expect(wrapper.get('.lesson').classes()).toContain('conflict')
+    expect(wrapper.get('.cell').text()).toContain('占用了不上课时段（班会），可将课程移走')
+    await wrapper.get('.lesson').trigger('dragstart')
+    expect(wrapper.emitted('drag-start')).toHaveLength(1)
+  })
 })

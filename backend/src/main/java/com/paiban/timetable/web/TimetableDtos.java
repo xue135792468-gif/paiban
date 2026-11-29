@@ -70,4 +70,14 @@ public final class TimetableDtos {
                                     int removedEntries) {}
 
     public record SchoolTimetableDto(List<Long> classIds, List<TimetableEntryDto> entries) {}
+
+    public record ClassActivityBlockDto(
+            Long classId, Long periodId, int dayOfWeek, int periodNo, String activityLabel) {}
+
+    public record TeacherActivityBlockDto(
+            Long periodId, int dayOfWeek, int periodNo, String activityLabel) {}
+
+    public record ActivityBlocksDto(
+            List<ClassActivityBlockDto> classBlocks,
+            List<TeacherActivityBlockDto> teacherBlocks) {}
 }

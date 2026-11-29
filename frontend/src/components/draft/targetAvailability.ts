@@ -1,4 +1,4 @@
-import { blockedPeriodsForClass } from './availability'
+import { blockedActivitiesForClass, blockedPeriodsForClass } from './availability'
 import type { BlockedClassSlot, DraftLesson, DraftPeriod, MoveTargetState } from './types'
 
 export type TargetPeriodStatus =
@@ -37,6 +37,7 @@ export function computeTargetPeriodStates(
   if (!selectedLesson) return {}
 
   const classBlocked = blockedPeriodsForClass(blockedSlots, selectedLesson.classId)
+  const classActivities = blockedActivitiesForClass(blockedSlots, selectedLesson.classId)
   const sameClassByPeriod = new Map<number, DraftLesson[]>()
   const teacherBusyByPeriod = new Map<number, DraftLesson>()
 
@@ -77,11 +78,12 @@ export function computeTargetPeriodStates(
 
     const blockedReason = classBlocked[period.id]
     if (blockedReason) {
+      const activity = classActivities[period.id]
       states[period.id] = {
         status: 'blocked',
         disabled: true,
-        label: '禁排时段',
-        tooltip: blockedReason,
+        label: activity || '禁排时段',
+        tooltip: activity ? `${blockedReason}（${activity}）` : blockedReason,
       }
       continue
     }

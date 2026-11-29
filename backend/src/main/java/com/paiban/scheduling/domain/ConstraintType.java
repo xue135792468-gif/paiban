@@ -23,7 +23,7 @@ public enum ConstraintType {
     CLASS_UNAVAILABLE("每周不上课时段", Category.PEDAGOGY, true, 100,
             "指定行政班每周这些课节必须留空，原有周课时安排到其他位置",
             List.of(Param.idOptional("classId", "行政班（留空表示全校）"), Param.day("dayOfWeek", "星期"),
-                    Param.period("periodNo", "第几节"))),
+                    Param.period("periodNo", "第几节"), Param.textOptional("activityLabel", "活动名称（可选）", 30))),
     TEACHER_UNAVAILABLE("教师禁排时段", Category.PREFERENCE, true, 100,
             "指定教师在某个课节不排课（如周三下午教研）",
             List.of(Param.id("teacherId", "教师"), Param.day("dayOfWeek", "星期"),
@@ -193,6 +193,10 @@ public enum ConstraintType {
 
         public static Param textOptional(String name, String label) {
             return new Param(name, label, ParamType.TEXT, false, null, null, null, List.of());
+        }
+
+        public static Param textOptional(String name, String label, int maxLength) {
+            return new Param(name, label, ParamType.TEXT, false, null, maxLength, null, List.of());
         }
     }
 

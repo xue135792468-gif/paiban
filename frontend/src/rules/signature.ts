@@ -22,6 +22,7 @@ export function cardsSignature(cards: RuleCard[]): string {
         strength: sentence.strength,
         enabled: sentence.enabled,
         exceptionClassIds: [...sentence.exceptionClassIds].sort((left, right) => left - right),
+        activityLabel: sentence.activityLabel ?? null,
       })),
     })),
   )

@@ -291,3 +291,157 @@ describe('TimetableView URL query 同步', () => {
     wrapper.unmount()
   })
 })
+
+describe('TimetableView 固定活动占位渲染', () => {
+  const periodsData = [
+    { id: 101, dayOfWeek: 1, periodNo: 1, label: '第1节', startTime: '08:00:00', endTime: '08:45:00' },
+    { id: 102, dayOfWeek: 1, periodNo: 2, label: '第2节', startTime: '08:55:00', endTime: '09:40:00' },
+    { id: 103, dayOfWeek: 1, periodNo: 3, label: '第3节', startTime: '10:00:00', endTime: '10:45:00' },
+  ]
+  const activityBlocksData = {
+    classBlocks: [
+      { classId: 3, periodId: 101, dayOfWeek: 1, periodNo: 1, activityLabel: '全体教师会议' },
+      { classId: 3, periodId: 102, dayOfWeek: 1, periodNo: 2, activityLabel: '三班班会' },
+      { classId: 5, periodId: 101, dayOfWeek: 1, periodNo: 1, activityLabel: '全体教师会议' },
+    ],
+    teacherBlocks: [
+      { periodId: 101, dayOfWeek: 1, periodNo: 1, activityLabel: '全体教师会议' },
+    ],
+  }
+
+  function setupPublishedMocks() {
+    vi.clearAllMocks()
+    httpMock.get.mockImplementation((url: string) => {
+      if (url === '/classes') {
+        return Promise.resolve({
+          status: 200,
+          data: [
+            { id: 3, name: '高一(1)班' },
+            { id: 5, name: '高一(2)班' },
+          ],
+        })
+      }
+      if (url === '/teachers/options') {
+        return Promise.resolve({ status: 200, data: [{ id: 7, name: '张老师' }] })
+      }
+      if (url === '/courses') {
+        return Promise.resolve({ status: 200, data: [{ id: 9, color: '#AEC6CF' }] })
+      }
+      if (url === '/semesters/current') {
+        return Promise.resolve({ status: 200, data: { id: 1, name: '测试学期' } })
+      }
+      if (url === '/semesters/1/periods') {
+        return Promise.resolve({ status: 200, data: periodsData })
+      }
+      if (url === '/timetable/publish-info') {
+        return Promise.resolve({ status: 200, data: { published: true, publishedAt: '2026-01-01' } })
+      }
+      if (url === '/timetable/activity-blocks') {
+        return Promise.resolve({ status: 200, data: activityBlocksData })
+      }
+      if (url === '/timetable/class/3') {
+        return Promise.resolve({
+          status: 200,
+          data: [{
+            id: 1, classId: 3, className: '高一(1)班', courseId: 9, courseName: '语文',
+            teacherId: 7, teacherName: '张老师', periodId: 103, dayOfWeek: 1, periodNo: 3,
+            substituted: false,
+          }],
+        })
+      }
+      if (url === '/timetable/class/5') {
+        return Promise.resolve({
+          status: 200,
+          data: [{
+            id: 2, classId: 5, className: '高一(2)班', courseId: 9, courseName: '语文',
+            teacherId: 7, teacherName: '张老师', periodId: 103, dayOfWeek: 1, periodNo: 3,
+            substituted: false,
+          }],
+        })
+      }
+      if (url === '/timetable/teacher/7') {
+        return Promise.resolve({
+          status: 200,
+          data: [{
+            id: 1, classId: 3, className: '高一(1)班', courseId: 9, courseName: '语文',
+            teacherId: 7, teacherName: '张老师', periodId: 103, dayOfWeek: 1, periodNo: 3,
+            substituted: false,
+          }],
+        })
+      }
+      if (url === '/timetable/school') {
+        return Promise.resolve({
+          status: 200,
+          data: {
+            classIds: [3, 5],
+            entries: [
+              {
+                id: 1, classId: 3, className: '高一(1)班', courseId: 9, courseName: '语文',
+                teacherId: 7, teacherName: '张老师', periodId: 103, dayOfWeek: 1, periodNo: 3,
+                substituted: false,
+              },
+              {
+                id: 2, classId: 5, className: '高一(2)班', courseId: 9, courseName: '语文',
+                teacherId: 7, teacherName: '张老师', periodId: 103, dayOfWeek: 1, periodNo: 3,
+                substituted: false,
+              },
+            ],
+          },
+        })
+      }
+      return Promise.resolve({ status: 200, data: [] })
+    })
+  }
+
+  it('行政班视图渲染全校与本班活动占位，其他班不渲染三班班会', async () => {
+    setupPublishedMocks()
+    const wrapper = await mountView(
+      ['timetable:view', 'scheduling:run'],
+      { teacherId: null, roles: ['admin'] },
+      '/workbench/timetable?mode=class&id=3',
+    )
+    expect(wrapper.text()).toContain('全体教师会议')
+    expect(wrapper.text()).toContain('三班班会')
+    expect(wrapper.text()).toContain('语文')
+    wrapper.unmount()
+
+    const wrapper5 = await mountView(
+      ['timetable:view', 'scheduling:run'],
+      { teacherId: null, roles: ['admin'] },
+      '/workbench/timetable?mode=class&id=5',
+    )
+    expect(wrapper5.text()).toContain('全体教师会议')
+    expect(wrapper5.text()).not.toContain('三班班会')
+    wrapper5.unmount()
+  })
+
+  it('教师视图仅渲染全校活动占位，不被指定班级活动污染', async () => {
+    setupPublishedMocks()
+    const wrapper = await mountView(
+      ['timetable:view', 'timetable:view:own'],
+      { teacherId: 7, roles: ['teacher'] },
+      '/workbench/timetable?mode=teacher&id=7',
+    )
+    expect(wrapper.text()).toContain('全体教师会议')
+    expect(wrapper.text()).not.toContain('三班班会')
+    wrapper.unmount()
+  })
+
+  it('全校视图表格行按对应班级填入活动占位', async () => {
+    setupPublishedMocks()
+    const wrapper = await mountView(
+      ['timetable:view', 'scheduling:run'],
+      { teacherId: null, roles: ['admin'] },
+      '/workbench/timetable?mode=school',
+    )
+    const table = wrapper.findComponent({ name: 'ElTableV2' })
+    const rows = table.props('data') as Array<Record<string, unknown>>
+    const class3P2 = rows.find((r) => r.className === '高一(1)班' && String(r.period).startsWith('第2节'))
+    const class5P2 = rows.find((r) => r.className === '高一(2)班' && String(r.period).startsWith('第2节'))
+    const class3P1 = rows.find((r) => r.className === '高一(1)班' && String(r.period).startsWith('第1节'))
+    expect(class3P1?.d1).toBe('全体教师会议')
+    expect(class3P2?.d1).toBe('三班班会')
+    expect(class5P2?.d1).toBe('')
+    wrapper.unmount()
+  })
+})

@@ -135,4 +135,29 @@ describe('RuleForm: subject first, live sentence and exceptions', () => {
     expect(payload[0].key).toBe(initial.sentences[0].key)
     wrapper.unmount()
   })
+
+  it('edits optional activityLabel on CLASS_UNAVAILABLE and clears it when switching types', async () => {
+    const wrapper = mountForm()
+    await setSelect(wrapper, 'rule-subject', 'school')
+    await setSelect(wrapper, 'rule-type', 'CLASS_UNAVAILABLE')
+    await setSelect(wrapper, 'rule-days', [1])
+    await setPeriods(wrapper, [3])
+
+    const input = wrapper.find('[data-testid="rule-activity-label"]')
+    expect(input.exists()).toBe(true)
+    await input.setValue('  全体教师会议  ')
+    await flushPromises()
+    expect(wrapper.find('[data-testid="rule-preview"]').text())
+      .toContain('全校 周一第 3 节 不上课（全体教师会议）')
+
+    await wrapper.find('[data-testid="rule-submit"]').trigger('click')
+    const payload = wrapper.emitted('submit')?.[0]?.[0] as Array<{
+      input: { activityLabel?: string | null }
+    }>
+    expect(payload[0].input.activityLabel).toBe('全体教师会议')
+
+    await setSelect(wrapper, 'rule-type', 'CLASS_MAX_PER_DAY')
+    expect(wrapper.find('[data-testid="rule-activity-label"]').exists()).toBe(false)
+    wrapper.unmount()
+  })
 })

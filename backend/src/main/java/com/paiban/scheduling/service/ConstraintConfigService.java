@@ -30,6 +30,7 @@ import com.paiban.scheduling.domain.RuleGroupMember;
 import com.paiban.scheduling.domain.RuleGroupMemberRepository;
 import com.paiban.scheduling.domain.RuleGroupRepository;
 import com.paiban.scheduling.domain.RuleGroupType;
+import com.paiban.scheduling.solver.ConstraintParams;
 import com.paiban.scheduling.solver.ConstraintSettings;
 import com.paiban.scheduling.web.ConstraintDtos.ConstraintConfigDto;
 import com.paiban.scheduling.web.ConstraintDtos.ConstraintConfigRequest;
@@ -1128,6 +1129,15 @@ public class ConstraintConfigService {
                 errors.add(location(type, entry.position()) + ": 与第" + previous.position()
                         + " 条属于同一条要求，但启停/必须或尽量/重要程度不一致；"
                         + "同一条要求展开的课节必须共用这些设置");
+                continue;
+            }
+            if (type == ConstraintType.CLASS_UNAVAILABLE
+                    && !java.util.Objects.equals(
+                            ConstraintParams.activityLabel(previous.params()),
+                            ConstraintParams.activityLabel(entry.params()))) {
+                errors.add(location(type, entry.position()) + ": 与第" + previous.position()
+                        + " 条属于同一条要求，但活动名称不一致；"
+                        + "同一条要求展开的课节必须共用活动名称");
             }
         }
     }
@@ -1596,7 +1606,16 @@ public class ConstraintConfigService {
                 continue;
             }
             if (param.type() == ParamType.TEXT) {
-                normalized.put(param.name(), value.toString());
+                String trimmed = value.toString().trim();
+                if (!StringUtils.hasText(trimmed)) {
+                    continue;
+                }
+                if (param.max() != null && trimmed.length() > param.max()) {
+                    errors.add(prefix + "参数「" + plainLabel(param.label()) + "」不能超过 "
+                            + param.max() + " 个字符");
+                    continue;
+                }
+                normalized.put(param.name(), trimmed);
                 continue;
             }
             Integer number = asInteger(value);
