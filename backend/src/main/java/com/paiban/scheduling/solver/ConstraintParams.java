@@ -1,6 +1,7 @@
 package com.paiban.scheduling.solver;
 
 import java.util.Map;
+import org.springframework.util.StringUtils;
 
 /**
  * Typed accessors for the JSON keys stored in {@code constraint_entry.params_json}.
@@ -13,6 +14,7 @@ public final class ConstraintParams {
     public static final String TEACHER_ID = "teacherId";
     public static final String DAY_OF_WEEK = "dayOfWeek";
     public static final String PERIOD_NO = "periodNo";
+    public static final String ACTIVITY_LABEL = "activityLabel";
 
     private ConstraintParams() {}
 
@@ -30,5 +32,17 @@ public final class ConstraintParams {
 
     public static Integer periodNo(Map<String, Object> entry) {
         return ConstraintSettings.intValue(entry.get(PERIOD_NO));
+    }
+
+    public static String activityLabel(Map<String, Object> entry) {
+        if (entry == null) {
+            return null;
+        }
+        Object raw = entry.get(ACTIVITY_LABEL);
+        if (raw == null) {
+            return null;
+        }
+        String trimmed = raw.toString().trim();
+        return StringUtils.hasText(trimmed) ? trimmed : null;
     }
 }

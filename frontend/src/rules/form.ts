@@ -27,6 +27,7 @@ export interface FormSentence {
   amount: number | null
   strength: RuleStrength
   exceptionClassIds: number[]
+  activityLabel: string | null
   /** Ticket 04: teacher group reference; concrete ids are null while a group is used. */
   teacherGroupId: number | null
   courseGroupId: number | null
@@ -93,6 +94,7 @@ export function formSentenceFrom(sentence: RuleSentence): FormSentence {
     amount: sentence.amount,
     strength: sentence.strength,
     exceptionClassIds: [...sentence.exceptionClassIds],
+    activityLabel: sentence.activityLabel ?? null,
     teacherGroupId: sentence.teacherGroupId,
     courseGroupId: sentence.courseGroupId,
     timeGroupId: sentence.timeGroupId,
@@ -112,6 +114,7 @@ export function blankFormSentence(): FormSentence {
     amount: null,
     strength: 'HARD',
     exceptionClassIds: [],
+    activityLabel: null,
     teacherGroupId: null,
     courseGroupId: null,
     timeGroupId: null,
@@ -137,5 +140,8 @@ export function formSentenceInput(sentence: FormSentence): RuleInput | null {
     amount: sentence.amount,
     strength: rule.hardOnly ? 'HARD' : sentence.strength,
     exceptionClassIds: [...sentence.exceptionClassIds],
+    activityLabel: sentence.type === 'CLASS_UNAVAILABLE'
+      ? (sentence.activityLabel?.trim() || null)
+      : null,
   }
 }

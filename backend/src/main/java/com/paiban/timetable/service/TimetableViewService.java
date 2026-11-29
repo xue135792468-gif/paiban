@@ -13,6 +13,8 @@ import com.paiban.foundation.service.SemesterService;
 import com.paiban.foundation.web.FoundationDtos.ClassDto;
 import com.paiban.identity.domain.AppUser;
 import com.paiban.identity.service.UserService;
+import com.paiban.scheduling.service.FixedActivityResolver;
+import com.paiban.scheduling.service.FixedActivityResolver.ResolvedActivityBlocks;
 import com.paiban.substitution.domain.Substitution;
 import com.paiban.substitution.domain.SubstitutionRepository;
 import com.paiban.substitution.domain.SubstitutionRequest;
@@ -26,7 +28,10 @@ import com.paiban.timetable.overlay.TimetableOverlay.BaselineSlot;
 import com.paiban.timetable.overlay.TimetableOverlay.OverlayRow;
 import com.paiban.timetable.overlay.TimetableOverlay.PeriodCoord;
 import com.paiban.timetable.overlay.TimetableOverlay.ResolvedSlot;
+import com.paiban.timetable.web.TimetableDtos.ActivityBlocksDto;
+import com.paiban.timetable.web.TimetableDtos.ClassActivityBlockDto;
 import com.paiban.timetable.web.TimetableDtos.SchoolTimetableDto;
+import com.paiban.timetable.web.TimetableDtos.TeacherActivityBlockDto;
 import com.paiban.timetable.web.TimetableDtos.TimetableEntryDto;
 import java.time.LocalDate;
 import java.util.ArrayList;
@@ -36,6 +41,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -57,6 +63,7 @@ public class TimetableViewService {
     private final TimetablePublishRepository publishes;
     private final SemesterService semesters;
     private final UserService users;
+    private final FixedActivityResolver fixedActivities;
 
     public TimetableViewService(
             TimetableEntryRepository entries,
@@ -69,6 +76,23 @@ public class TimetableViewService {
             TimetablePublishRepository publishes,
             SemesterService semesters,
             UserService users) {
+        this(entries, periods, courses, teachers, adminClasses, substitutions,
+                substitutionRequests, publishes, semesters, users, null);
+    }
+
+    @Autowired
+    public TimetableViewService(
+            TimetableEntryRepository entries,
+            PeriodRepository periods,
+            CourseRepository courses,
+            TeacherRepository teachers,
+            AdminClassRepository adminClasses,
+            SubstitutionRepository substitutions,
+            SubstitutionRequestRepository substitutionRequests,
+            TimetablePublishRepository publishes,
+            SemesterService semesters,
+            UserService users,
+            FixedActivityResolver fixedActivities) {
         this.entries = entries;
         this.periods = periods;
         this.courses = courses;
@@ -79,6 +103,7 @@ public class TimetableViewService {
         this.publishes = publishes;
         this.semesters = semesters;
         this.users = users;
+        this.fixedActivities = fixedActivities;
     }
 
     @Transactional(readOnly = true)
@@ -145,6 +170,48 @@ public class TimetableViewService {
         }
         AppUser user = users.getByUsername(username);
         return user.getTeacherId() != null && user.getTeacherId().equals(teacherId);
+    }
+
+    @Transactional(readOnly = true)
+    public ActivityBlocksDto activityBlocks(
+            String username, boolean canViewAll, boolean canViewClassScope, boolean canViewOwn) {
+        if (fixedActivities == null) {
+            return new ActivityBlocksDto(List.of(), List.of());
+        }
+        Long semesterId = semesters.requireCurrent().getId();
+        ResolvedActivityBlocks resolved = fixedActivities.resolveForSemester(semesterId);
+        List<ClassActivityBlockDto> classBlocks;
+        if (canViewAll) {
+            classBlocks = resolved.classBlocks().stream()
+                    .map(block -> new ClassActivityBlockDto(
+                            block.classId(), block.periodId(), block.dayOfWeek(),
+                            block.periodNo(), block.activityLabel()))
+                    .toList();
+        } else if (canViewClassScope) {
+            AppUser user = users.getByUsername(username);
+            Set<Long> headClassIds = new HashSet<>();
+            if (user.getTeacherId() != null) {
+                adminClasses.findBySemesterIdOrderByGradeIdAscNameAsc(semesterId).stream()
+                        .filter(item -> user.getTeacherId().equals(item.getHeadTeacherId()))
+                        .forEach(item -> headClassIds.add(item.getId()));
+            }
+            classBlocks = resolved.classBlocks().stream()
+                    .filter(block -> headClassIds.contains(block.classId()))
+                    .map(block -> new ClassActivityBlockDto(
+                            block.classId(), block.periodId(), block.dayOfWeek(),
+                            block.periodNo(), block.activityLabel()))
+                    .toList();
+        } else {
+            classBlocks = List.of();
+        }
+        List<TeacherActivityBlockDto> teacherBlocks = (canViewAll || canViewOwn || canViewClassScope)
+                ? resolved.teacherBlocks().stream()
+                        .map(block -> new TeacherActivityBlockDto(
+                                block.periodId(), block.dayOfWeek(), block.periodNo(),
+                                block.activityLabel()))
+                        .toList()
+                : List.of();
+        return new ActivityBlocksDto(classBlocks, teacherBlocks);
     }
 
     @Transactional(readOnly = true)

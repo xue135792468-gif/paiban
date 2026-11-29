@@ -289,6 +289,8 @@ export interface RuleInput {
   strength?: RuleStrength
   /** School-scope CLASS_UNAVAILABLE sentences: the classes left out. */
   exceptionClassIds?: number[]
+  /** Optional activity name printed on timetable grids & exports for CLASS_UNAVAILABLE. */
+  activityLabel?: string | null
 }
 
 /** One requirement sentence: one card line, one persisted group. */
@@ -307,6 +309,8 @@ export interface RuleSentence {
   enabled: boolean
   entryIds: Record<string, number>
   exceptionClassIds: number[]
+  /** Optional activity name for CLASS_UNAVAILABLE; null when unset. */
+  activityLabel?: string | null
   /** Reserved for tickets 04/05/06: a sentence may reference a user group instead. */
   teacherGroupId: number | null
   courseGroupId: number | null
@@ -473,6 +477,7 @@ type RuleShape = Pick<
 > & {
   type: RuleType | null
   exceptionClassIds?: number[]
+  activityLabel?: string | null
   /** Ticket 04: group references; optional so older callers need no change. */
   teacherGroupId?: number | null
   courseGroupId?: number | null
@@ -620,8 +625,11 @@ export function describeRule(
     : ''
 
   switch (type) {
-    case CLASS_UNAVAILABLE:
-      return `${klass} ${time} 不上课${exceptions}`
+    case CLASS_UNAVAILABLE: {
+      const labelText = normalizeActivityLabel(parts.activityLabel)
+      const labelSuffix = labelText ? `（${labelText}）` : ''
+      return `${klass} ${time} 不上课${labelSuffix}${exceptions}`
+    }
     case TEACHER_UNAVAILABLE:
       return `${teacher} ${time} 不上课`
     case COURSE_UNAVAILABLE:
@@ -731,6 +739,12 @@ export function sentenceProblem(sentence: RuleShape, allClassIds?: number[]): st
       return '「除了」不能覆盖全部班级'
     }
   }
+  if (sentence.type === CLASS_UNAVAILABLE) {
+    const label = normalizeActivityLabel(sentence.activityLabel)
+    if (label && label.length > 30) {
+      return '活动名称不能超过 30 个字符'
+    }
+  }
   return ''
 }
 
@@ -811,6 +825,9 @@ function sentenceFromInput(input: RuleInput, groupKey: string | null): RuleSente
     exceptionClassIds: isSchoolUnavailable
       ? Array.from(new Set(input.exceptionClassIds ?? [])).sort((left, right) => left - right)
       : [],
+    ...(input.type === CLASS_UNAVAILABLE
+      ? { activityLabel: normalizeActivityLabel(input.activityLabel) }
+      : {}),
     teacherGroupId,
     courseGroupId,
     timeGroupId,
@@ -1152,6 +1169,12 @@ function objectParams(sentence: RuleSentence): Record<string, unknown> {
   if (spec.target === 'CLASS' && sentence.classId !== null) {
     params.classId = sentence.classId
   }
+  if (spec.type === CLASS_UNAVAILABLE) {
+    const label = normalizeActivityLabel(sentence.activityLabel)
+    if (label !== null) {
+      params.activityLabel = label
+    }
+  }
   if (spec.target === 'TEACHER') {
     if (sentence.teacherGroupId !== null) {
       params.teacherGroupId = sentence.teacherGroupId
@@ -1241,10 +1264,14 @@ function slotSentence(
   const teacherGroups = new Set<number>()
   const courseGroups = new Set<number>()
   const timeGroups = new Set<number>()
+  const activityLabelStates = new Set<string>()
   for (const entry of group.entries) {
     const params = entry.params ?? {}
     if (!allowedKeys(params, spec)) {
       return null
+    }
+    if (type === CLASS_UNAVAILABLE) {
+      activityLabelStates.add(normalizeActivityLabel(params.activityLabel) ?? '')
     }
     const teacherGroupId = toInteger(params.teacherGroupId)
     const courseGroupId = toInteger(params.courseGroupId)
@@ -1283,6 +1310,12 @@ function slotSentence(
   if (teacherGroups.size > 1 || courseGroups.size > 1 || timeGroups.size > 1) {
     return null
   }
+  if (type === CLASS_UNAVAILABLE && activityLabelStates.size > 1) {
+    return null
+  }
+  const activityLabel = type === CLASS_UNAVAILABLE
+    ? (Array.from(activityLabelStates)[0] || null)
+    : null
   const sortedDays = normalizeDays(Array.from(days))
   const sortedPeriods = normalizePeriods(Array.from(periods))
   const timeGroupId = timeGroups.size === 1 ? Array.from(timeGroups)[0] : null
@@ -1354,6 +1387,7 @@ function slotSentence(
     enabled: group.entries.every((entry) => entry.enabled !== false) && config.enabled !== false,
     entryIds,
     exceptionClassIds,
+    ...(type === CLASS_UNAVAILABLE ? { activityLabel } : {}),
     teacherGroupId,
     courseGroupId,
     timeGroupId,
@@ -1595,6 +1629,9 @@ function allowedKeys(
     allowed.add('dayOfWeek')
     allowed.add('periodNo')
   }
+  if (spec.type === CLASS_UNAVAILABLE) {
+    allowed.add('activityLabel')
+  }
   return Object.keys(params).every((key) => allowed.has(key))
 }
 
@@ -1834,6 +1871,14 @@ export function entryBackedTypeCodes(types: ConstraintTypeDef[]): Set<string> {
 /** Catalogue codes as a set, for filtering rules the builder cannot show. */
 export function catalogueTypeCodes(types: ConstraintTypeDef[]): Set<string> {
   return new Set(types.map((type) => type.code))
+}
+
+function normalizeActivityLabel(value: unknown): string | null {
+  if (typeof value !== 'string') {
+    return null
+  }
+  const trimmed = value.trim()
+  return trimmed === '' ? null : trimmed
 }
 
 function toInteger(value: unknown): number | null {

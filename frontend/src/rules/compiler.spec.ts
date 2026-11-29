@@ -1176,3 +1176,77 @@ describe('grouping and search', () => {
     expect(cardMatches(school, '九', names)).toBe(false)
   })
 })
+
+describe('fixed activity block (activityLabel) on CLASS_UNAVAILABLE', () => {
+  const classIds = [1, 2, 3]
+
+  it('compiles trimmed activityLabel onto every expanded slot and omits blank values', () => {
+    const labeled = compileRule({
+      type: CLASS_UNAVAILABLE,
+      days: [5],
+      periodNos: [7],
+      exceptionClassIds: [2],
+      activityLabel: '  全体教师会议  ',
+    }, { classIds })
+    expect(entriesOf(labeled).map((row) => row.params)).toEqual([
+      { classId: 1, dayOfWeek: 5, periodNo: 7, activityLabel: '全体教师会议' },
+      { classId: 3, dayOfWeek: 5, periodNo: 7, activityLabel: '全体教师会议' },
+    ])
+
+    const blank = compileRule({
+      type: CLASS_UNAVAILABLE,
+      days: [5],
+      periodNos: [7],
+      activityLabel: '   ',
+    }, { classIds })
+    expect(entriesOf(blank)[0].params).toEqual({ dayOfWeek: 5, periodNo: 7 })
+  })
+
+  it('round-trips activityLabel through cardsFromState and configsFromCards and includes it in description & search', () => {
+    const card = cardFromInputs([{
+      type: CLASS_UNAVAILABLE,
+      days: [1, 5],
+      periodNos: [7],
+      activityLabel: '全体教师会议',
+    }])
+    expect(describeCard(card, names)).toBe('全校 周一、周五第 7 节 不上课（全体教师会议）')
+    expect(cardMatches(card, '全体教师会议', names)).toBe(true)
+
+    const saved = configsFromCards([], [card], { classIds })
+    const restored = cardsFromState([
+      config('CLASS_UNAVAILABLE', (saved[0].entries ?? []).map((row, idx) => ({
+        id: idx + 1,
+        params: row.params,
+        enabled: row.enabled,
+        hard: row.hard,
+        weight: row.weight,
+        groupKey: row.groupKey,
+      }))),
+    ], { allClassIds: classIds })
+    expect(restored).toHaveLength(1)
+    expect(restored[0].sentences[0].activityLabel).toBe('全体教师会议')
+    expect(describeCard(restored[0], names)).toBe('全校 周一、周五第 7 节 不上课（全体教师会议）')
+  })
+
+  it('rejects activityLabel longer than 30 characters and leaves mixed-label groups unrepresented', () => {
+    expect(sentenceProblem({
+      type: CLASS_UNAVAILABLE,
+      classId: null,
+      teacherId: null,
+      courseId: null,
+      days: [5],
+      periodNos: [7],
+      amount: null,
+      activityLabel: '一二三四五六七八九十一二三四五六七八九十一二三四五六七八九十一',
+    }, classIds)).toContain('30')
+
+    const mixed = [
+      config('CLASS_UNAVAILABLE', [
+        entry(1, { dayOfWeek: 1, periodNo: 7, activityLabel: '班会' }, { groupKey: 'g:0' }),
+        entry(2, { dayOfWeek: 2, periodNo: 7, activityLabel: '教研' }, { groupKey: 'g:0' }),
+      ]),
+    ]
+    expect(cardsFromState(mixed, { allClassIds: classIds })).toHaveLength(0)
+    expect(unrepresentedGroupCount(mixed, { allClassIds: classIds })).toBe(1)
+  })
+})

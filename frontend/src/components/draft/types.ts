@@ -5,6 +5,7 @@ export interface BlockedClassSlot {
   classId: number
   periodId: number
   reason: string
+  activityLabel?: string | null
 }
 
 export interface Draft {

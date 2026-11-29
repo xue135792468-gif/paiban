@@ -105,6 +105,25 @@
     </div>
 
     <div
+      v-if="local.type === 'CLASS_UNAVAILABLE'"
+      class="row"
+    >
+      <span class="label">活动名称</span>
+      <div class="value">
+        <el-input
+          :model-value="local.activityLabel ?? ''"
+          maxlength="30"
+          clearable
+          placeholder="可选，如全体教师会议、班会"
+          class="object-select"
+          :data-testid="tid('rule-activity-label')"
+          @update:model-value="onActivityLabelChange"
+        />
+        <span class="hint">填写后会在草稿和已发布课表/导出中印出名称；留空则仅留空不上课</span>
+      </div>
+    </div>
+
+    <div
       v-if="local.type === 'CLASS_UNAVAILABLE' && local.classId === null"
       class="row"
     >
@@ -415,7 +434,12 @@ function onTypeChange() {
   }
   if (local.type !== CLASS_UNAVAILABLE) {
     local.exceptionClassIds = []
+    local.activityLabel = null
   }
+}
+
+function onActivityLabelChange(value: string) {
+  local.activityLabel = value.trim() === '' ? null : value
 }
 </script>
 
