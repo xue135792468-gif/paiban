@@ -6,6 +6,11 @@ import com.paiban.scheduling.constraint.ConstraintContext.CourseView;
 import com.paiban.scheduling.constraint.ConstraintContext.PeriodView;
 import com.paiban.scheduling.constraint.ConstraintContext.TeacherView;
 import com.paiban.scheduling.solver.ConstraintSettings;
+import com.paiban.timetable.overlay.TimetableOverlay;
+import com.paiban.timetable.overlay.TimetableOverlay.BaselineSlot;
+import com.paiban.timetable.overlay.TimetableOverlay.OverlayRow;
+import com.paiban.timetable.overlay.TimetableOverlay.PeriodCoord;
+import com.paiban.timetable.overlay.TimetableOverlay.ResolvedSlot;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
@@ -15,7 +20,6 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HexFormat;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -52,11 +56,13 @@ public record PlanSnapshot(long semesterId,
     /**
      * One effective overlay row. For SWAP the substitute teacher is the original.
      * {@code lessonDate} 非空 = 新格式日期实例（只影响该授课日期；SWAP 的落点在
-     * {@code targetLessonDate}）；为 null = 旧格式历史行，按「effectiveDate 起持续覆盖」读取。
+     * {@code targetLessonDate}，不可变的原始授课实例日期记在 {@code originalLessonDate}）；
+     * 为 null = 旧格式历史行，按「effectiveDate 起持续覆盖」读取。
      */
     public record AppliedSubstitution(long id,
                                       long entryId,
                                       LocalDate effectiveDate,
+                                      LocalDate originalLessonDate,
                                       LocalDate lessonDate,
                                       LocalDate targetLessonDate,
                                       Instant createdAt,
@@ -106,84 +112,41 @@ public record PlanSnapshot(long semesterId,
     }
 
     /**
-     * The timetable as it appears on one date. Mirrors the timetable read model
-     * (ADR-0030): a new-format substitution applies only on its lesson date (or
-     * the swap's target date), a legacy row keeps overriding from its effective
-     * date onward, and the resulting weekday decides whether it is on this date.
+     * The timetable as it appears on one date, delegated to {@link TimetableOverlay}
+     * so the planner, verifier, CLI and timetable views share one overlay implementation.
      */
     public DaySchedule scheduleOn(LocalDate date) {
-        int dayOfWeek = date.getDayOfWeek().getValue();
-        Map<Long, AppliedSubstitution> latest = latestPerEntry(date);
-        List<ScheduledLesson> lessons = new ArrayList<>();
-        for (BaselineLesson lesson : baseline) {
-            AppliedSubstitution substitution = latest.get(lesson.entryId());
-            if (isMovedOutOn(substitution, date)) {
-                // 调课来源日：这节课当天被移走，原槽不再出现（落点日由 target 分支呈现）。
-                continue;
-            }
-            long periodId = substitution != null && substitution.newPeriodId() != null
-                    ? substitution.newPeriodId() : lesson.periodId();
-            int resolvedDay = substitution != null && substitution.newDayOfWeek() != null
-                    ? substitution.newDayOfWeek() : lesson.dayOfWeek();
-            int resolvedNo = substitution != null && substitution.newPeriodNo() != null
-                    ? substitution.newPeriodNo() : lesson.periodNo();
-            PeriodView period = periods.get(periodId);
-            if (period != null) {
-                resolvedDay = period.dayOfWeek();
-                resolvedNo = period.periodNo();
-            }
-            if (resolvedDay != dayOfWeek) {
-                continue;
-            }
-            long teacherId = substitution != null && substitution.substituteTeacherId() != null
-                    ? substitution.substituteTeacherId() : lesson.teacherId();
-            lessons.add(new ScheduledLesson(
-                    lesson.entryId(),
-                    lesson.classId(),
-                    lesson.courseId(),
-                    teacherId,
-                    periodId,
-                    resolvedDay,
-                    resolvedNo,
-                    studentCount(lesson.classId())));
-        }
-        lessons.sort(Comparator.comparingLong(ScheduledLesson::periodId));
-        return new DaySchedule(date, List.copyOf(lessons));
-    }
-
-    /** 新格式调课行在来源日命中时，该课当天被移出原槽。 */
-    private static boolean isMovedOutOn(AppliedSubstitution substitution, LocalDate date) {
-        return substitution != null
-                && substitution.lessonDate() != null
-                && substitution.targetLessonDate() != null
-                && date.equals(substitution.lessonDate());
-    }
-
-    private Map<Long, AppliedSubstitution> latestPerEntry(LocalDate date) {
-        List<AppliedSubstitution> reached = substitutions.stream()
-                .filter(item -> touches(item, date))
-                .sorted(Comparator
-                        .comparing(AppliedSubstitution::createdAt,
-                                Comparator.nullsFirst(Comparator.naturalOrder()))
-                        .thenComparingLong(AppliedSubstitution::id))
+        List<BaselineSlot> slots = baseline.stream()
+                .map(lesson -> new BaselineSlot(
+                        lesson.entryId(), lesson.classId(), lesson.courseId(), lesson.teacherId(),
+                        lesson.periodId(), lesson.dayOfWeek(), lesson.periodNo()))
                 .toList();
-        Map<Long, AppliedSubstitution> latest = new LinkedHashMap<>();
-        for (AppliedSubstitution item : reached) {
-            latest.put(item.entryId(), item);
-        }
-        return latest;
-    }
+        List<OverlayRow> overlayRows = substitutions.stream()
+                .map(item -> new OverlayRow(
+                        item.id(), item.entryId(), item.effectiveDate(),
+                        item.originalLessonDate(), item.lessonDate(), item.targetLessonDate(),
+                        item.createdAt(), item.newPeriodId(), item.newDayOfWeek(),
+                        item.newPeriodNo(), item.substituteTeacherId(), item.type()))
+                .toList();
+        Map<Long, PeriodCoord> periodCoords = new HashMap<>(periods.size());
+        periods.forEach((id, period) -> periodCoords.put(
+                id, new PeriodCoord(period.id(), period.dayOfWeek(), period.periodNo())));
 
-    /**
-     * 该生效行是否作用于查询日：新格式按实例日期精确匹配（来源日或落点日），
-     * 旧格式保持「自 effectiveDate 起在本学期内持续覆盖」的原语义。
-     */
-    private boolean touches(AppliedSubstitution item, LocalDate date) {
-        if (item.lessonDate() == null) {
-            return !item.effectiveDate().isAfter(date)
-                    && !item.effectiveDate().isBefore(semesterStart);
-        }
-        return date.equals(item.lessonDate()) || date.equals(item.targetLessonDate());
+        List<ScheduledLesson> lessons = TimetableOverlay
+                .resolveDay(date, semesterStart, slots, overlayRows, periodCoords)
+                .stream()
+                .map(resolved -> new ScheduledLesson(
+                        resolved.baseline().entryId(),
+                        resolved.baseline().classId(),
+                        resolved.baseline().courseId(),
+                        resolved.teacherId(),
+                        resolved.periodId(),
+                        resolved.dayOfWeek(),
+                        resolved.periodNo(),
+                        studentCount(resolved.baseline().classId())))
+                .sorted(Comparator.comparingLong(ScheduledLesson::periodId))
+                .toList();
+        return new DaySchedule(date, lessons);
     }
 
     public PeriodView period(long periodId) {
@@ -216,7 +179,8 @@ public record PlanSnapshot(long semesterId,
                         + item.effectiveDate() + "|" + item.newPeriodId() + "|" + item.newDayOfWeek()
                         + "|" + item.newPeriodNo() + "|"
                         + item.substituteTeacherId() + "|" + item.type() + "|"
-                        // 实例日期属于读模型输入：历史转换改写 lesson_date 后旧凭证必须失效
+                        // 实例日期（含不可变的原始实例日）属于读模型输入，变更后旧凭证必须失效
+                        + item.originalLessonDate() + "|"
                         + item.lessonDate() + "|" + item.targetLessonDate()));
         try {
             MessageDigest digest = MessageDigest.getInstance("SHA-256");

@@ -257,12 +257,11 @@ public class SubstitutionPlanService {
         }
 
         Instant now = clock.instant();
-        // 同一实例的旧生效行退出「当前有效安排」（行保留，仅状态迁移），
-        // 新方案整体生效后读模型只装载 EFFECTIVE 行。
-        effects.retireEffectiveRowsOfEntries(
-                moves.stream().map(PlanMove::entryId).collect(Collectors.toSet()));
-        for (PlanMove move : moves) {
-            effects.createSwapSubstitution(request, plan.getId(), move, now);
+        // 两阶段精确退役：先按 (entryId, fromDate) 退役对应实例的旧生效行并继承原始授课日，
+        // 再整体写入新方案行，绝不波及其他周的安排。
+        List<LocalDate> originalDates = effects.retireEffectiveRowsForMoves(moves);
+        for (int i = 0; i < moves.size(); i++) {
+            effects.createSwapSubstitution(request, plan.getId(), moves.get(i), originalDates.get(i), now);
         }
         request.setStatus(SubstitutionRequest.EFFECTIVE);
         request.setUpdatedAt(now);

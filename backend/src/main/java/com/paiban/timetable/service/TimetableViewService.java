@@ -15,10 +15,17 @@ import com.paiban.identity.domain.AppUser;
 import com.paiban.identity.service.UserService;
 import com.paiban.substitution.domain.Substitution;
 import com.paiban.substitution.domain.SubstitutionRepository;
+import com.paiban.substitution.domain.SubstitutionRequest;
+import com.paiban.substitution.domain.SubstitutionRequestRepository;
 import com.paiban.timetable.domain.TimetableEntry;
 import com.paiban.timetable.domain.TimetableEntryRepository;
 import com.paiban.timetable.domain.TimetablePublish;
 import com.paiban.timetable.domain.TimetablePublishRepository;
+import com.paiban.timetable.overlay.TimetableOverlay;
+import com.paiban.timetable.overlay.TimetableOverlay.BaselineSlot;
+import com.paiban.timetable.overlay.TimetableOverlay.OverlayRow;
+import com.paiban.timetable.overlay.TimetableOverlay.PeriodCoord;
+import com.paiban.timetable.overlay.TimetableOverlay.ResolvedSlot;
 import com.paiban.timetable.web.TimetableDtos.SchoolTimetableDto;
 import com.paiban.timetable.web.TimetableDtos.TimetableEntryDto;
 import java.time.LocalDate;
@@ -28,15 +35,14 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
 import java.util.Set;
-import java.util.stream.Collectors;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
  * Read model for timetables. The baseline is read from timetable_entry and the
- * substitution overlay is merged here (ADR-0008), so callers never see two tables.
+ * substitution overlay is merged here via {@link TimetableOverlay} (ADR-0008, ADR-0030),
+ * so callers never see two tables.
  */
 @Service
 public class TimetableViewService {
@@ -47,7 +53,7 @@ public class TimetableViewService {
     private final TeacherRepository teachers;
     private final AdminClassRepository adminClasses;
     private final SubstitutionRepository substitutions;
-    private final com.paiban.substitution.domain.SubstitutionRequestRepository substitutionRequests;
+    private final SubstitutionRequestRepository substitutionRequests;
     private final TimetablePublishRepository publishes;
     private final SemesterService semesters;
     private final UserService users;
@@ -59,7 +65,7 @@ public class TimetableViewService {
             TeacherRepository teachers,
             AdminClassRepository adminClasses,
             SubstitutionRepository substitutions,
-            com.paiban.substitution.domain.SubstitutionRequestRepository substitutionRequests,
+            SubstitutionRequestRepository substitutionRequests,
             TimetablePublishRepository publishes,
             SemesterService semesters,
             UserService users) {
@@ -81,10 +87,7 @@ public class TimetableViewService {
         if (!hasActivePublish(semesterId)) {
             return List.of();
         }
-        Map<Long, Substitution> overlay = overlayMap(semesterId, view, date);
-        return enrich(entries.findBySemesterIdAndAdminClassId(semesterId, classId), semesterId).stream()
-                .map(dto -> apply(dto, overlay.get(dto.id()), semesterId))
-                .toList();
+        return resolveWeekDtos(entries.findBySemesterIdAndAdminClassId(semesterId, classId), semesterId, view, date);
     }
 
     @Transactional(readOnly = true)
@@ -93,11 +96,9 @@ public class TimetableViewService {
         if (!hasActivePublish(semesterId)) {
             return List.of();
         }
-        Map<Long, Substitution> overlay = overlayMap(semesterId, view, date);
-        // ADR-0030：先叠加当天实际生效的调代，再按「最终有效教师」过滤。
+        // ADR-0030：先叠加当周实际生效的调代，再按「最终有效教师」过滤。
         // 被解除安排的原教师不再看到这节课，接替者恰好看到一次。
-        return enrich(entries.findBySemesterId(semesterId), semesterId).stream()
-                .map(dto -> apply(dto, overlay.get(dto.id()), semesterId))
+        return resolveWeekDtos(entries.findBySemesterId(semesterId), semesterId, view, date).stream()
                 .filter(dto -> teacherId.equals(dto.teacherId()))
                 .toList();
     }
@@ -108,7 +109,6 @@ public class TimetableViewService {
         if (!hasActivePublish(semesterId)) {
             return new SchoolTimetableDto(List.of(), List.of());
         }
-        Map<Long, Substitution> overlay = overlayMap(semesterId, view, date);
         List<ClassDto> classes = adminClasses
                 .findBySemesterIdAndDeletedAtIsNullOrderByGradeIdAscNameAsc(semesterId).stream()
                 .map(adminClass -> new ClassDto(
@@ -116,9 +116,7 @@ public class TimetableViewService {
                         adminClass.getHeadTeacherId(), null, adminClass.getStudentCount(), null,
                         adminClass.isActive()))
                 .toList();
-        List<TimetableEntryDto> all = enrich(entries.findBySemesterId(semesterId), semesterId).stream()
-                .map(dto -> apply(dto, overlay.get(dto.id()), semesterId))
-                .toList();
+        List<TimetableEntryDto> all = resolveWeekDtos(entries.findBySemesterId(semesterId), semesterId, view, date);
         return new SchoolTimetableDto(classes.stream().map(ClassDto::id).toList(), all);
     }
 
@@ -166,80 +164,8 @@ public class TimetableViewService {
         }
     }
 
-    private Map<Long, Substitution> overlayMap(Long semesterId, String view, LocalDate date) {
-        if ("baseline".equalsIgnoreCase(view)) {
-            return Map.of();
-        }
-        // ADR-0030：最新视图呈现「所选日期当天实际生效」的调代。
-        // 新格式行（lesson_date 非空）只命中授课实例日期本身：来源日或调课落点日；
-        // 旧格式历史行（lesson_date 为空）保持 ADR-0008 的「自 effective_date 起持续覆盖」
-        // 读取语义，不转换、不解释。
-        java.time.LocalDate cutoff = date != null ? date : java.time.LocalDate.now();
-        java.time.LocalDate semesterStart = semesters.require(semesterId).getStartDate();
-        if (cutoff.isBefore(semesterStart)) {
-            return Map.of();
-        }
-        // 票 05：调课环的落点日可以早于来源日（如周五的课移回周三），因此不能按
-        // effective_date ≤ 查询日做 between 裁剪——那会漏掉「来源日在查询日之后、
-        // 落点日正好是查询日」的移入行。这里取全学期生效行，按实例日期精确匹配。
-        List<Substitution> effective =
-                substitutions.findBySemesterIdAndStatus(semesterId, Substitution.EFFECTIVE);
-        return effective.stream()
-                .filter(item -> item.getEntryId() != null)
-                .filter(item -> touches(item, cutoff, semesterStart))
-                .sorted(Comparator.comparing(Substitution::getCreatedAt))
-                .collect(Collectors.toMap(
-                        Substitution::getEntryId, substitution -> substitution, (first, second) -> second));
-    }
-
-    /**
-     * 该生效行是否影响查询日当天的课表：新格式按实例日期精确匹配（来源日或
-     * 落点日，无论哪个在前）；旧格式保持「自 effective_date（学期内）起持续覆盖」。
-     */
-    private static boolean touches(Substitution item, LocalDate date, LocalDate semesterStart) {
-        if (item.getLessonDate() == null) {
-            return !item.getEffectiveDate().isBefore(semesterStart)
-                    && !item.getEffectiveDate().isAfter(date);
-        }
-        return date.equals(item.getLessonDate()) || date.equals(item.getTargetLessonDate());
-    }
-
-    private TimetableEntryDto apply(TimetableEntryDto dto, Substitution substitution, Long semesterId) {
-        if (substitution == null) {
-            return dto;
-        }
-        Teacher substitute = teachers.findById(substitution.getSubstituteTeacherId()).orElse(null);
-        Long periodId = substitution.getNewPeriodId() != null ? substitution.getNewPeriodId() : dto.periodId();
-        int dayOfWeek = substitution.getNewDayOfWeek() != null ? substitution.getNewDayOfWeek() : dto.dayOfWeek();
-        int periodNo = substitution.getNewPeriodNo() != null ? substitution.getNewPeriodNo() : dto.periodNo();
-        String periodLabel = "周" + dayOfWeek + "第" + periodNo + "节";
-        return new TimetableEntryDto(
-                dto.id(),
-                dto.classId(),
-                dto.className(),
-                dto.courseId(),
-                dto.courseName(),
-                substitution.getSubstituteTeacherId(),
-                substitute == null ? dto.teacherName() : substitute.getName(),
-                periodId,
-                dayOfWeek,
-                periodNo,
-                periodLabel,
-                true,
-                substitution.getType() == null
-                        ? com.paiban.substitution.domain.Substitution.TYPE_COVER : substitution.getType(),
-                substitution.getSubstituteTeacherId(),
-                substitute == null ? null : substitute.getName(),
-                teachers.findById(substitution.getOriginalTeacherId())
-                        .map(Teacher::getName).orElse(null),
-                substitutionRequests.findById(substitution.getRequestId())
-                        .map(com.paiban.substitution.domain.SubstitutionRequest::getReason).orElse(null),
-                "调代生效于 " + substitution.getEffectiveDate(),
-                substitution.getLessonDate(),
-                substitution.getTargetLessonDate());
-    }
-
-    private List<TimetableEntryDto> enrich(List<TimetableEntry> source, Long semesterId) {
+    private List<TimetableEntryDto> resolveWeekDtos(
+            List<TimetableEntry> source, Long semesterId, String view, LocalDate date) {
         Map<Long, AdminClass> classMap = new HashMap<>();
         adminClasses.findBySemesterIdOrderByGradeIdAscNameAsc(semesterId)
                 .forEach(adminClass -> classMap.put(adminClass.getId(), adminClass));
@@ -247,40 +173,168 @@ public class TimetableViewService {
         courses.findAll().forEach(course -> courseMap.put(course.getId(), course));
         Map<Long, Teacher> teacherMap = new HashMap<>();
         teachers.findAll().forEach(teacher -> teacherMap.put(teacher.getId(), teacher));
-        Map<Long, Period> periodMap = new HashMap<>();
+        Map<Long, PeriodCoord> periodMap = new HashMap<>();
         periods.findBySemesterIdOrderByDayOfWeekAscPeriodNoAsc(semesterId)
-                .forEach(period -> periodMap.put(period.getId(), period));
+                .forEach(period -> periodMap.put(
+                        period.getId(),
+                        new PeriodCoord(period.getId(), period.getDayOfWeek(), period.getPeriodNo())));
 
-        List<TimetableEntryDto> result = new ArrayList<>();
-        for (TimetableEntry entry : source) {
-            AdminClass adminClass = classMap.get(entry.getAdminClassId());
-            Course course = courseMap.get(entry.getCourseId());
-            Teacher teacher = teacherMap.get(entry.getTeacherId());
-            Period period = periodMap.get(entry.getPeriodId());
+        LocalDate cutoff = date != null ? date : LocalDate.now();
+        LocalDate semesterStart = semesters.require(semesterId).getStartDate();
+        boolean baselineOnly = "baseline".equalsIgnoreCase(view) || cutoff.isBefore(semesterStart);
+
+        List<BaselineSlot> baseline = source.stream()
+                .map(entry -> new BaselineSlot(
+                        entry.getId(), entry.getAdminClassId(), entry.getCourseId(),
+                        entry.getTeacherId(), entry.getPeriodId(),
+                        entry.getDayOfWeek(), entry.getPeriodNo()))
+                .toList();
+
+        if (baselineOnly) {
+            List<TimetableEntryDto> result = new ArrayList<>(baseline.size());
+            for (BaselineSlot slot : baseline) {
+                result.add(toBaselineDto(slot, classMap, courseMap, teacherMap));
+            }
+            result.sort(Comparator.comparingInt(TimetableEntryDto::dayOfWeek)
+                    .thenComparingInt(TimetableEntryDto::periodNo));
+            return result;
+        }
+
+        List<Substitution> effective = substitutions.findBySemesterIdAndStatus(semesterId, Substitution.EFFECTIVE);
+        Map<Long, Substitution> subById = new HashMap<>(effective.size());
+        List<OverlayRow> overlayRows = new ArrayList<>(effective.size());
+        for (Substitution item : effective) {
+            if (item.getEntryId() == null) {
+                continue;
+            }
+            subById.put(item.getId(), item);
+            overlayRows.add(new OverlayRow(
+                    item.getId(),
+                    item.getEntryId(),
+                    item.getEffectiveDate(),
+                    item.getOriginalLessonDate(),
+                    item.getLessonDate(),
+                    item.getTargetLessonDate(),
+                    item.getCreatedAt(),
+                    item.getNewPeriodId(),
+                    item.getNewDayOfWeek(),
+                    item.getNewPeriodNo(),
+                    item.getSubstituteTeacherId(),
+                    item.getType()));
+        }
+
+        List<ResolvedSlot> resolvedWeek = TimetableOverlay.resolveWeek(
+                cutoff, semesterStart, baseline, overlayRows, periodMap);
+
+        Set<Long> requestIds = new HashSet<>();
+        for (ResolvedSlot resolved : resolvedWeek) {
+            if (resolved.applied() != null) {
+                Substitution sub = subById.get(resolved.applied().id());
+                if (sub != null && sub.getRequestId() != null) {
+                    requestIds.add(sub.getRequestId());
+                }
+            }
+        }
+        Map<Long, String> reasonMap = new HashMap<>();
+        if (!requestIds.isEmpty()) {
+            substitutionRequests.findAllById(requestIds)
+                    .forEach(req -> reasonMap.put(req.getId(), req.getReason()));
+        }
+
+        List<TimetableEntryDto> result = new ArrayList<>(resolvedWeek.size());
+        for (ResolvedSlot resolved : resolvedWeek) {
+            BaselineSlot slot = resolved.baseline();
+            AdminClass adminClass = classMap.get(slot.classId());
+            Course course = courseMap.get(slot.courseId());
+            String className = adminClass == null ? null : adminClass.getName();
+            String courseName = course == null ? null : course.getName();
+            if (resolved.applied() == null) {
+                Teacher teacher = teacherMap.get(slot.teacherId());
+                result.add(new TimetableEntryDto(
+                        slot.entryId(),
+                        slot.classId(),
+                        className,
+                        slot.courseId(),
+                        courseName,
+                        slot.teacherId(),
+                        teacher == null ? null : teacher.getName(),
+                        slot.periodId(),
+                        slot.dayOfWeek(),
+                        slot.periodNo(),
+                        "周" + slot.dayOfWeek() + "第" + slot.periodNo() + "节",
+                        false,
+                        null,
+                        null,
+                        null,
+                        null,
+                        null,
+                        null,
+                        null,
+                        null));
+                continue;
+            }
+            Substitution sub = subById.get(resolved.applied().id());
+            Teacher baselineTeacher = teacherMap.get(slot.teacherId());
+            Teacher substitute = teacherMap.get(sub.getSubstituteTeacherId());
+            Teacher original = teacherMap.get(sub.getOriginalTeacherId());
+            String teacherName = substitute != null
+                    ? substitute.getName()
+                    : (baselineTeacher == null ? null : baselineTeacher.getName());
             result.add(new TimetableEntryDto(
-                    entry.getId(),
-                    entry.getAdminClassId(),
-                    adminClass == null ? null : adminClass.getName(),
-                    entry.getCourseId(),
-                    course == null ? null : course.getName(),
-                    entry.getTeacherId(),
-                    teacher == null ? null : teacher.getName(),
-                    entry.getPeriodId(),
-                    entry.getDayOfWeek(),
-                    entry.getPeriodNo(),
-                    "周" + entry.getDayOfWeek() + "第" + entry.getPeriodNo() + "节",
-                    false,
-                    null,
-                    null,
-                    null,
-                    null,
-                    null,
-                    null,
-                    null,
-                    null));
+                    slot.entryId(),
+                    slot.classId(),
+                    className,
+                    slot.courseId(),
+                    courseName,
+                    sub.getSubstituteTeacherId(),
+                    teacherName,
+                    resolved.periodId(),
+                    resolved.dayOfWeek(),
+                    resolved.periodNo(),
+                    "周" + resolved.dayOfWeek() + "第" + resolved.periodNo() + "节",
+                    true,
+                    sub.getType() == null ? Substitution.TYPE_COVER : sub.getType(),
+                    sub.getSubstituteTeacherId(),
+                    substitute == null ? null : substitute.getName(),
+                    original == null ? null : original.getName(),
+                    reasonMap.get(sub.getRequestId()),
+                    "调代生效于 " + sub.getEffectiveDate(),
+                    sub.getLessonDate(),
+                    sub.getTargetLessonDate()));
         }
         result.sort(Comparator.comparingInt(TimetableEntryDto::dayOfWeek)
                 .thenComparingInt(TimetableEntryDto::periodNo));
         return result;
+    }
+
+    private static TimetableEntryDto toBaselineDto(
+            BaselineSlot slot,
+            Map<Long, AdminClass> classMap,
+            Map<Long, Course> courseMap,
+            Map<Long, Teacher> teacherMap) {
+        AdminClass adminClass = classMap.get(slot.classId());
+        Course course = courseMap.get(slot.courseId());
+        Teacher teacher = teacherMap.get(slot.teacherId());
+        return new TimetableEntryDto(
+                slot.entryId(),
+                slot.classId(),
+                adminClass == null ? null : adminClass.getName(),
+                slot.courseId(),
+                course == null ? null : course.getName(),
+                slot.teacherId(),
+                teacher == null ? null : teacher.getName(),
+                slot.periodId(),
+                slot.dayOfWeek(),
+                slot.periodNo(),
+                "周" + slot.dayOfWeek() + "第" + slot.periodNo() + "节",
+                false,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null);
     }
 }

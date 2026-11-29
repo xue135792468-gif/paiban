@@ -123,7 +123,7 @@ public final class PlanFixtures {
                                     int newDayOfWeek, int newPeriodNo, Long ignoredRoomId,
                                     Long substituteTeacherId, String type) {
             substitutions.add(new AppliedSubstitution(
-                    nextEntryId++, entryId, effectiveDate, null, null,
+                    nextEntryId++, entryId, effectiveDate, null, null, null,
                     Instant.EPOCH.plusSeconds(nextEntryId),
                     newPeriodId, newDayOfWeek, newPeriodNo, substituteTeacherId, type));
             return this;
@@ -133,8 +133,17 @@ public final class PlanFixtures {
         public Builder datedSubstitution(long entryId, LocalDate lessonDate, LocalDate targetLessonDate,
                                          Long newPeriodId, int newDayOfWeek, int newPeriodNo,
                                          Long ignoredRoomId, Long substituteTeacherId, String type) {
+            return datedSubstitutionWithOrigin(entryId, lessonDate, lessonDate, targetLessonDate,
+                    newPeriodId, newDayOfWeek, newPeriodNo, substituteTeacherId, type);
+        }
+
+        /** 新格式日期实例（显式指定不可变的原始授课实例日期 originalLessonDate）。 */
+        public Builder datedSubstitutionWithOrigin(long entryId, LocalDate originalLessonDate,
+                                                   LocalDate lessonDate, LocalDate targetLessonDate,
+                                                   Long newPeriodId, int newDayOfWeek, int newPeriodNo,
+                                                   Long substituteTeacherId, String type) {
             substitutions.add(new AppliedSubstitution(
-                    nextEntryId++, entryId, lessonDate, lessonDate, targetLessonDate,
+                    nextEntryId++, entryId, lessonDate, originalLessonDate, lessonDate, targetLessonDate,
                     Instant.EPOCH.plusSeconds(nextEntryId),
                     newPeriodId, newDayOfWeek, newPeriodNo, substituteTeacherId, type));
             return this;

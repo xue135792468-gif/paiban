@@ -133,4 +133,63 @@ class PlanSnapshotDateSemanticsTest {
         assertThat(snapshot.scheduleOn(MONDAY.plusDays(7)).lessons().get(0).teacherId()).isEqualTo(2L);
         assertThat(snapshot.scheduleOn(MONDAY.plusDays(28)).lessons().get(0).teacherId()).isEqualTo(2L);
     }
+
+    @Test
+    void sameDaySwapMovesLessonWithoutDisappearing() {
+        long entryId = PlanFixtures.builder()
+                .adminClass(CLASS_1, "高一1班", 45, null)
+                .teacher(1, "张老师", "语文")
+                .course(1, "语文", null)
+                .lesson(CLASS_1, 1, 1, 1L, 1, 1)
+                .build().baseline().get(0).entryId();
+        PlanSnapshot snapshot = PlanFixtures.builder()
+                .adminClass(CLASS_1, "高一1班", 45, null)
+                .teacher(1, "张老师", "语文")
+                .course(1, "语文", null)
+                .lesson(CLASS_1, 1, 1, 1L, 1, 1)
+                .datedSubstitution(entryId, MONDAY, MONDAY,
+                        PlanFixtures.periodId(1, 2), 1, 2, 1L, 1L, "SWAP")
+                .build();
+
+        DaySchedule day = snapshot.scheduleOn(MONDAY);
+        assertThat(day.lessons()).singleElement().satisfies(lesson -> {
+            assertThat(lesson.periodId()).isEqualTo(PlanFixtures.periodId(1, 2));
+            assertThat(lesson.periodNo()).isEqualTo(2);
+        });
+    }
+
+    @Test
+    void originalLessonDateFeedsSnapshotHashAndPreventsOriginRevival() {
+        long entryId = PlanFixtures.builder()
+                .adminClass(CLASS_1, "高一1班", 45, null)
+                .teacher(1, "张老师", "语文")
+                .teacher(2, "李老师", "数学")
+                .course(1, "语文", null)
+                .lesson(CLASS_1, 1, 1, 1L, 1, 1)
+                .build().baseline().get(0).entryId();
+        LocalDate friday = MONDAY.plusDays(4);
+        PlanSnapshot first = PlanFixtures.builder()
+                .adminClass(CLASS_1, "高一1班", 45, null)
+                .teacher(1, "张老师", "语文")
+                .teacher(2, "李老师", "数学")
+                .course(1, "语文", null)
+                .lesson(CLASS_1, 1, 1, 1L, 1, 1)
+                .datedSubstitutionWithOrigin(entryId, MONDAY, friday, null,
+                        PlanFixtures.periodId(5, 1), 5, 1, 2L, "COVER")
+                .build();
+        PlanSnapshot second = PlanFixtures.builder()
+                .adminClass(CLASS_1, "高一1班", 45, null)
+                .teacher(1, "张老师", "语文")
+                .teacher(2, "李老师", "数学")
+                .course(1, "语文", null)
+                .lesson(CLASS_1, 1, 1, 1L, 1, 1)
+                .datedSubstitutionWithOrigin(entryId, MONDAY.plusDays(7), friday, null,
+                        PlanFixtures.periodId(5, 1), 5, 1, 2L, "COVER")
+                .build();
+
+        assertThat(first.snapshotHash()).isNotEqualTo(second.snapshotHash());
+        assertThat(first.scheduleOn(MONDAY).lessons()).isEmpty();
+        assertThat(first.scheduleOn(friday).lessons()).singleElement()
+                .satisfies(lesson -> assertThat(lesson.teacherId()).isEqualTo(2L));
+    }
 }

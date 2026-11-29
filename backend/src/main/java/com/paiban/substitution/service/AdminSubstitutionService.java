@@ -339,11 +339,12 @@ public class AdminSubstitutionService {
         }
 
         SubstitutionRequest request = createDispatchRequest(user, voucher, instance, comment);
-        // 再次调整：该实例上一条生效行退出（CANCELLED），新行接管当前安排；
-        // 同一实例同一时刻只留一条 EFFECTIVE，不写修订链。
-        effects.retireEffectiveRowAt(voucher.getEntryId(), voucher.getLessonDate());
+        // 再次调整：该实例上一条生效行退出（CANCELLED），并继承其原始授课实例日期。
+        LocalDate originalLessonDate = effects
+                .retireEffectiveRowAt(voucher.getEntryId(), voucher.getLessonDate())
+                .orElse(voucher.getLessonDate());
         Substitution substitution = effects.createCoverSubstitution(
-                request, voucher.getSubstituteTeacherId(), current);
+                request, voucher.getSubstituteTeacherId(), current, originalLessonDate);
         effects.notifyEffective(request, substitution);
         auditLogs.save(new AuditLog(
                 username, "SUBSTITUTION_ADMIN_CONFIRMED", "SUBSTITUTION",

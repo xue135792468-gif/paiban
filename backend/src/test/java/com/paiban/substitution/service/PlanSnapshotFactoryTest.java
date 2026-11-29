@@ -139,6 +139,8 @@ class PlanSnapshotFactoryTest {
         substitution.setId(1L);
         substitution.setEntryId(ENTRY);
         substitution.setEffectiveDate(MONDAY.plusDays(7));
+        substitution.setOriginalLessonDate(MONDAY.plusDays(7));
+        substitution.setLessonDate(MONDAY.plusDays(7));
         substitution.setCreatedAt(Instant.parse("2025-09-01T08:00:00Z"));
         substitution.setNewPeriodId(PERIOD_2);
         substitution.setNewDayOfWeek(1);
