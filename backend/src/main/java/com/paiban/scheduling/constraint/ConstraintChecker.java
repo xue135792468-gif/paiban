@@ -140,7 +140,8 @@ public final class ConstraintChecker {
 
         Control courseUnavailable = settings.match(ConstraintType.COURSE_UNAVAILABLE,
                 entry -> ConstraintEntryMatcher.courseSlot(
-                        entry, lesson.courseId(), period.dayOfWeek(), period.periodNo()));
+                        entry, lesson.courseId(), lesson.classId(), gradeIdOf(ctx, lesson.classId()),
+                        period.dayOfWeek(), period.periodNo()));
         addIfHard(out, "COURSE_UNAVAILABLE",
                 courseName + " 在 " + periodLabel(period) + " 不排课", lesson.id(), courseUnavailable);
     }
@@ -282,7 +283,7 @@ public final class ConstraintChecker {
                 (key, count) -> {
                     Long classId = objectIdOf(key);
                     Long courseId = courseIdOf(key);
-                    Integer limit = s.limitOrNull(ConstraintType.COURSE_MAX_PER_DAY, courseId);
+                    Integer limit = s.courseLimitOrNull(courseId, classId, gradeIdOf(ctx, classId));
                     return limit != null && count > limit
                             ? new ThresholdMessage("COURSE_MAX_PER_DAY",
                             className(ctx, classId) + " 的 " + courseName(ctx, courseId)
@@ -304,13 +305,9 @@ public final class ConstraintChecker {
                         sportMatch(s, ConstraintType.PE_LAST_PERIOD_AVOID, lesson, course));
             }
             if (relevant && lesson.courseId() != null) {
-                Integer before = s.courseScalar(
-                        ConstraintType.MAIN_SUBJECT_MORNING, lesson.courseId(), "beforePeriodNo");
-                if (before != null && period.periodNo() > before) {
-                    addIfHard(out, "MAIN_SUBJECT_MORNING",
-                            courseName(ctx, lesson.courseId()) + " 没有排在上午", lesson.id(),
-                            courseStrictMatch(s, ConstraintType.MAIN_SUBJECT_MORNING, lesson.courseId()));
-                }
+                addIfHard(out, "MAIN_SUBJECT_MORNING",
+                        courseName(ctx, lesson.courseId()) + " 没有排在上午", lesson.id(),
+                        morningMissMatch(s, ctx, lesson, period));
             }
             if (relevant) {
                 addIfHard(out, "TEACHER_PREFERRED_SLOT",
@@ -397,7 +394,7 @@ public final class ConstraintChecker {
                 continue;
             }
             int count = entry.getValue().size();
-            Control control = thresholdControl(s, type, objectIdOf(entry.getKey()), entry.getKey());
+            Control control = thresholdControl(ctx, s, type, objectIdOf(entry.getKey()), entry.getKey());
             if (control == null || !control.hard()) {
                 continue;
             }
@@ -412,9 +409,11 @@ public final class ConstraintChecker {
 
     /** The control of the threshold selected for this counting bucket's object. */
     private static Control thresholdControl(
-            ConstraintSettings s, ConstraintType type, Long objectId, String key) {
-        Long scopeId = type == ConstraintType.COURSE_MAX_PER_DAY ? courseIdOf(key) : objectId;
-        return s.thresholdControl(type, scopeId);
+            ConstraintContext ctx, ConstraintSettings s, ConstraintType type, Long objectId, String key) {
+        if (type == ConstraintType.COURSE_MAX_PER_DAY) {
+            return s.courseThresholdControl(courseIdOf(key), objectId, gradeIdOf(ctx, objectId));
+        }
+        return s.thresholdControl(type, objectId);
     }
 
     private static void checkConsecutive(
@@ -567,7 +566,7 @@ public final class ConstraintChecker {
 
         total += softThreshold(settings, ConstraintType.TEACHER_MAX_PER_DAY, teacherDay, ConstraintChecker::objectIdOf);
         total += softThreshold(settings, ConstraintType.CLASS_MAX_PER_DAY, classDay, ConstraintChecker::objectIdOf);
-        total += softCourseThreshold(settings, classCourseDay);
+        total += softCourseThreshold(ctx, settings, classCourseDay);
         total += softConflicts(ctx, lessons, settings);
 
         for (LessonView lesson : lessons) {
@@ -583,17 +582,14 @@ public final class ConstraintChecker {
                     true);
             total += softHit(settings.match(ConstraintType.COURSE_UNAVAILABLE,
                             entry -> ConstraintEntryMatcher.courseSlot(
-                                    entry, lesson.courseId(),
+                                    entry, lesson.courseId(), lesson.classId(),
+                                    gradeIdOf(ctx, lesson.classId()),
                                     period.dayOfWeek(), period.periodNo())),
                     true);
             total += softHit(sportMatch(settings, ConstraintType.PE_LAST_PERIOD_AVOID, lesson, course),
                     isLastOfDay(period, ctx));
             if (lesson.courseId() != null) {
-                Integer before = settings.courseScalar(
-                        ConstraintType.MAIN_SUBJECT_MORNING, lesson.courseId(), "beforePeriodNo");
-                total += softHit(courseStrictMatch(
-                                settings, ConstraintType.MAIN_SUBJECT_MORNING, lesson.courseId()),
-                        before != null && period.periodNo() > before);
+                total += softHit(morningMissMatch(settings, ctx, lesson, period), true);
             }
             total += softHit(preferredMiss(settings, lesson.teacherId(), period), true);
             total += softHit(teacherMatch(
@@ -745,12 +741,14 @@ public final class ConstraintChecker {
     }
 
     private static int softCourseThreshold(
-            ConstraintSettings settings, Map<String, List<LessonView>> buckets) {
+            ConstraintContext ctx, ConstraintSettings settings, Map<String, List<LessonView>> buckets) {
         int total = 0;
         for (Map.Entry<String, List<LessonView>> entry : buckets.entrySet()) {
+            Long classId = objectIdOf(entry.getKey());
             Long courseId = courseIdOf(entry.getKey());
-            Integer limit = settings.limitOrNull(ConstraintType.COURSE_MAX_PER_DAY, courseId);
-            Control control = settings.thresholdControl(ConstraintType.COURSE_MAX_PER_DAY, courseId);
+            Long gradeId = gradeIdOf(ctx, classId);
+            Integer limit = settings.courseLimitOrNull(courseId, classId, gradeId);
+            Control control = settings.courseThresholdControl(courseId, classId, gradeId);
             if (limit == null || control == null || control.hard()) {
                 continue;
             }
@@ -760,6 +758,23 @@ public final class ConstraintChecker {
     }
 
     // ------------------------------------------------------------------ matching
+
+    private static Long gradeIdOf(ConstraintContext ctx, Long classId) {
+        ClassView adminClass = classId == null ? null : ctx.classes().get(classId);
+        return adminClass == null ? null : adminClass.gradeId();
+    }
+
+    private static Control morningMissMatch(
+            ConstraintSettings settings, ConstraintContext ctx, LessonView lesson, PeriodView period) {
+        Long gradeId = gradeIdOf(ctx, lesson.classId());
+        return settings.match(ConstraintType.MAIN_SUBJECT_MORNING, entry -> {
+            Integer before = ConstraintSettings.intValue(entry.get("beforePeriodNo"));
+            return before != null
+                    && period.periodNo() > before
+                    && ConstraintEntryMatcher.courseScoped(
+                            entry, lesson.courseId(), lesson.classId(), gradeId);
+        });
+    }
 
     /** The control of an entry-backed type whose target course is required (no "all"). */
     private static Control courseStrictMatch(

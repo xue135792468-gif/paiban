@@ -17,6 +17,7 @@ test.describe('排课规则：完整积木交互', () => {
   let api: APIRequestContext
   let token: string
   let seed: ConstraintSeed
+  let grade: { id: number; name: string }
   let classA: { id: number; name: string }
   let classB: { id: number; name: string }
   let classC: { id: number; name: string }
@@ -26,7 +27,7 @@ test.describe('排课规则：完整积木交互', () => {
     token = await apiLogin(api)
     seed = await seedConstraintScenario(api)
     const suffix = Math.random().toString(36).slice(2, 8)
-    const grade = await apiCall(api, token, 'post', `/grades?semesterId=${seed.semesterId}`, {
+    grade = await apiCall(api, token, 'post', `/grades?semesterId=${seed.semesterId}`, {
       name: `九年级${suffix}`,
       sortOrder: 1,
     })
@@ -278,5 +279,72 @@ test.describe('排课规则：完整积木交互', () => {
     expect(saved.configs.some(
       (item: { type: string }) => item.type === 'CLASS_UNAVAILABLE',
     )).toBe(true)
+  })
+
+  test('高频课程规则支持按年级与行政班收窄范围且保存后无损往返', async ({ page }) => {
+    await resetRules()
+    await uiLogin(page, 'admin', 'admin123')
+    await page.goto('/rules')
+    await expect(page.getByTestId('rule-builder')).toBeVisible()
+
+    const courseName = seed.courses[0].name
+
+    // 1. 创建按年级收窄的主科尽量排上午规则
+    await page.getByTestId('rule-new').click()
+    await pickOption(form(page), 'rule-subject', `课程 · ${courseName}`)
+    await pickOption(form(page), 'rule-type', '排在上午')
+    await expect(form(page).getByTestId('rule-course-scope')).toBeVisible()
+    await pickOption(form(page), 'rule-course-scope', `年级 · ${grade.name}`)
+    await form(page).getByTestId('rule-strength').getByText('尽量').click()
+    await expect(form(page).getByTestId('rule-preview')).toContainText(`${grade.name} ${courseName}`)
+    await form(page).getByTestId('rule-submit').click()
+
+    // 2. 创建按行政班收窄的课程禁排时段规则
+    await page.getByTestId('rule-new').click()
+    await pickOption(form(page), 'rule-subject', `课程 · ${courseName}`)
+    await pickOption(form(page), 'rule-type', '不排课')
+    await pickOption(form(page), 'rule-course-scope', `班级 · ${classA.name}`)
+    await pickDays(page, 'rule-days', ['周五'])
+    await form(page).getByTestId('rule-period-1').click()
+    await expect(form(page).getByTestId('rule-preview')).toContainText(`${classA.name} ${courseName}`)
+    await form(page).getByTestId('rule-submit').click()
+
+    // 3. 低频课程规则不出现适用范围选项
+    await page.getByTestId('rule-new').click()
+    await pickOption(form(page), 'rule-subject', `课程 · ${courseName}`)
+    await pickOption(form(page), 'rule-type', '分散到不同天')
+    await expect(form(page).getByTestId('rule-course-scope')).toHaveCount(0)
+    await form(page).getByTestId('rule-cancel').click()
+
+    await saveRules(page)
+
+    // 断言落库保留 gradeId（不静态展开为多条 classId）且互斥字段准确
+    const saved = await state()
+    const morning = saved.configs.find(
+      (item: { type: string }) => item.type === 'MAIN_SUBJECT_MORNING',
+    )
+    expect(morning.entries).toHaveLength(1)
+    expect(morning.entries[0].params.gradeId).toBe(grade.id)
+    expect(morning.entries[0].params.classId).toBeUndefined()
+
+    const unavailable = saved.configs.find(
+      (item: { type: string }) => item.type === 'COURSE_UNAVAILABLE',
+    )
+    expect(unavailable.entries).toHaveLength(1)
+    expect(unavailable.entries[0].params.classId).toBe(classA.id)
+    expect(unavailable.entries[0].params.gradeId).toBeUndefined()
+
+    // 刷新页面后卡片描述与编辑态范围无损还原
+    await page.reload()
+    const morningCard = page
+      .getByTestId('rule-card')
+      .filter({ hasText: `${grade.name} ${courseName}` })
+      .first()
+    await expect(morningCard).toBeVisible()
+    await expect(
+      page.getByTestId('rule-card').filter({ hasText: `${classA.name} ${courseName}` }).first(),
+    ).toBeVisible()
+    await morningCard.getByTestId('rule-edit').click()
+    await expect(form(page).getByTestId('rule-course-scope')).toContainText(`年级 · ${grade.name}`)
   })
 })

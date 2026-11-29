@@ -14,6 +14,7 @@ export function cardsSignature(cards: RuleCard[]): string {
         groupKey: sentence.groupKey,
         type: sentence.type,
         classId: sentence.classId,
+        gradeId: sentence.gradeId ?? null,
         teacherId: sentence.teacherId,
         courseId: sentence.courseId,
         days: [...sentence.days].sort((left, right) => left - right),

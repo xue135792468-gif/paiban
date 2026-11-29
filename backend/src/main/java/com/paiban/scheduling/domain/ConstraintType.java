@@ -30,7 +30,10 @@ public enum ConstraintType {
                     Param.period("periodNo", "第几节"))),
     COURSE_UNAVAILABLE("课程禁排时段", Category.PEDAGOGY, true, 100,
             "指定课程在某些课节不排课（如体育不排上午第1、2节）",
-            List.of(Param.id("courseId", "课程"), Param.day("dayOfWeek", "星期"),
+            List.of(Param.id("courseId", "课程"),
+                    Param.idOptional("gradeId", "年级（留空表示全校）"),
+                    Param.idOptional("classId", "行政班（留空表示全校）"),
+                    Param.day("dayOfWeek", "星期"),
                     Param.period("periodNo", "第几节"))),
     SAME_COURSE_ONCE_PER_DAY("同一课程一天最多一节", Category.PEDAGOGY, true, 100,
             "同一班级的同一课程每天最多安排一节",
@@ -47,6 +50,8 @@ public enum ConstraintType {
     COURSE_MAX_PER_DAY("课程一天最多 N 节", Category.PEDAGOGY, false, 50,
             "限制同一班级某课程的单日节数",
             List.of(Param.idOptional("courseId", "课程（留空表示全局默认）"),
+                    Param.idOptional("gradeId", "年级（留空表示全校）"),
+                    Param.idOptional("classId", "行政班（留空表示全校）"),
                     Param.integer("maxPerDay", "每天最多节数", 1, 8, 2))),
 
     CONSECUTIVE_LESSONS("连堂课连排", Category.PEDAGOGY, false, 60,
@@ -57,7 +62,10 @@ public enum ConstraintType {
             List.of(Param.idOptional("courseId", "课程（留空表示全部）"))),
     MAIN_SUBJECT_MORNING("主科尽量排上午", Category.PEDAGOGY, false, 55,
             "语文、数学、英语等主科优先安排在上午",
-            List.of(Param.id("courseId", "课程"), Param.integer("beforePeriodNo", "上午截止节次", 2, 8, 4))),
+            List.of(Param.id("courseId", "课程"),
+                    Param.idOptional("gradeId", "年级（留空表示全校）"),
+                    Param.idOptional("classId", "行政班（留空表示全校）"),
+                    Param.integer("beforePeriodNo", "上午截止节次", 2, 8, 4))),
 
     TEACHER_PREFERRED_SLOT("教师偏好时段", Category.PREFERENCE, false, 40,
             "尽量把指定教师的课排在其偏好课节",
@@ -257,6 +265,13 @@ public enum ConstraintType {
 
     public boolean isHardOnly() {
         return this == CLASS_UNAVAILABLE;
+    }
+
+    /** True for high-frequency course rules that allow narrowing by gradeId or classId. */
+    public boolean supportsCourseScopeNarrowing() {
+        return this == COURSE_UNAVAILABLE
+                || this == MAIN_SUBJECT_MORNING
+                || this == COURSE_MAX_PER_DAY;
     }
 
     /** True when the type is no longer offered and must never be evaluated. */

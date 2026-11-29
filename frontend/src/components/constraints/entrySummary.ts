@@ -7,6 +7,7 @@ export interface SummaryContext {
   teacherNames: Map<number, string>
   courseNames: Map<number, string>
   classNames?: Map<number, string>
+  gradeNames?: Map<number, string>
 }
 
 /** `周一第1节` — the compact form used inside a preference slot set. */
@@ -24,6 +25,8 @@ function paramText(param: ParamDef, value: unknown, ctx: SummaryContext): string
       return ctx.courseNames.get(Number(value)) ?? `课程#${value}`
     case 'classId':
       return ctx.classNames?.get(Number(value)) ?? `行政班#${value}`
+    case 'gradeId':
+      return ctx.gradeNames?.get(Number(value)) ?? `年级#${value}`
     case 'dayOfWeek':
       return dayLabel(value)
     case 'periodNo':
@@ -62,9 +65,13 @@ export function formatEntrySummary(
   values: Record<string, unknown>,
   ctx: SummaryContext,
 ): string {
+  const hasCourseParam = params.some((param) => param.name === 'courseId')
   const parts: string[] = []
   params.forEach((param, index) => {
     const value = values[param.name]
+    if (!hasValue(value) && hasCourseParam && (param.name === 'gradeId' || param.name === 'classId')) {
+      return
+    }
     const text = hasValue(value)
       ? paramText(param, value, ctx)
       : !param.required

@@ -34,4 +34,28 @@ class ConstraintEntryMatcherTest {
         assertThat(ConstraintEntryMatcher.dayOff(entry, 11L, 4)).isFalse();
     }
 
+    @Test
+    void courseScopeSupportsWholeSchoolGradeAndClassWithoutWideningInvalidValues() {
+        Map<String, Object> school = Map.of("courseId", 7L, "dayOfWeek", 3, "periodNo", 5);
+        Map<String, Object> grade = Map.of("courseId", 7L, "gradeId", 10L, "dayOfWeek", 3, "periodNo", 5);
+        Map<String, Object> adminClass = Map.of("courseId", 7L, "classId", 101L, "dayOfWeek", 3, "periodNo", 5);
+        Map<String, Object> both = Map.of("courseId", 7L, "gradeId", 10L, "classId", 101L, "dayOfWeek", 3, "periodNo", 5);
+        Map<String, Object> corruptGrade = Map.of("courseId", 7L, "gradeId", "abc", "dayOfWeek", 3, "periodNo", 5);
+
+        assertThat(ConstraintEntryMatcher.courseSlot(school, 7L, 101L, 10L, 3, 5)).isTrue();
+        assertThat(ConstraintEntryMatcher.courseSlot(grade, 7L, 101L, 10L, 3, 5)).isTrue();
+        assertThat(ConstraintEntryMatcher.courseSlot(grade, 7L, 201L, 20L, 3, 5)).isFalse();
+        assertThat(ConstraintEntryMatcher.courseSlot(grade, 7L, 101L, null, 3, 5)).isFalse();
+
+        assertThat(ConstraintEntryMatcher.courseSlot(adminClass, 7L, 101L, 10L, 3, 5)).isTrue();
+        assertThat(ConstraintEntryMatcher.courseSlot(adminClass, 7L, 102L, 10L, 3, 5)).isFalse();
+
+        // Corrupt or contradictory rows must never widen to whole school.
+        assertThat(ConstraintEntryMatcher.courseSlot(both, 7L, 101L, 10L, 3, 5)).isFalse();
+        assertThat(ConstraintEntryMatcher.courseSlot(corruptGrade, 7L, 101L, 10L, 3, 5)).isFalse();
+
+        assertThat(ConstraintEntryMatcher.courseScoped(grade, 7L, 101L, 10L)).isTrue();
+        assertThat(ConstraintEntryMatcher.courseScoped(grade, 7L, 201L, 20L)).isFalse();
+    }
+
 }

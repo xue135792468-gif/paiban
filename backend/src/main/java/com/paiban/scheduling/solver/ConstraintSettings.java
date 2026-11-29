@@ -386,6 +386,9 @@ public final class ConstraintSettings {
      * invents a default for the objects it did not list.
      */
     public Integer limitOrNull(ConstraintType type, Long objectId) {
+        if (type == ConstraintType.COURSE_MAX_PER_DAY) {
+            return courseLimitOrNull(objectId, null, null);
+        }
         ThresholdSelection selection = thresholdFor(type, objectId);
         return selection == null ? null : selection.value();
     }
@@ -398,12 +401,96 @@ public final class ConstraintSettings {
      * 先替代再判重叠).
      */
     public Control thresholdControl(ConstraintType type, Long objectId) {
+        if (type == ConstraintType.COURSE_MAX_PER_DAY) {
+            return courseThresholdControl(objectId, null, null);
+        }
         ThresholdSelection selection = thresholdFor(type, objectId);
         return selection == null ? null : selection.control();
     }
 
+    /**
+     * Effective {@code COURSE_MAX_PER_DAY} limit for a concrete {@code (course, class, grade)}
+     * bucket, resolved by strict 5-tier precedence:
+     * {@code concrete(course+class) > concrete(course+grade) > concrete(course) > courseGroup(depth) > global}.
+     */
+    public Integer courseLimitOrNull(Long courseId, Long classId, Long gradeId) {
+        ThresholdSelection selection = courseThresholdFor(courseId, classId, gradeId);
+        return selection == null ? null : selection.value();
+    }
+
+    /** Control paired with {@link #courseLimitOrNull(Long, Long, Long)}. */
+    public Control courseThresholdControl(Long courseId, Long classId, Long gradeId) {
+        ThresholdSelection selection = courseThresholdFor(courseId, classId, gradeId);
+        return selection == null ? null : selection.control();
+    }
+
+    /** True when {@code count} still respects this scoped course limit; unlimited is within. */
+    public boolean withinCourseLimit(Long courseId, Long classId, Long gradeId, int count) {
+        Integer limit = courseLimitOrNull(courseId, classId, gradeId);
+        return limit == null || count <= limit;
+    }
+
     /** One selected threshold: the number and the hard/soft choice of the same row. */
     private record ThresholdSelection(int value, Control control) {}
+
+    private ThresholdSelection courseThresholdFor(Long courseId, Long classId, Long gradeId) {
+        ConstraintType type = ConstraintType.COURSE_MAX_PER_DAY;
+        ConstraintType.ThresholdScope scope = type.thresholdScope();
+        // Order: 0..2 concrete (class, grade, school), 3..5 group (class, grade, school),
+        // 6..8 global (class, grade, school). Lower index wins strictly.
+        ThresholdSelection[] tiers = new ThresholdSelection[9];
+        for (Requirement requirement : requirements(type)) {
+            for (Map<String, Object> entry : requirement.entries()) {
+                Integer value = intValue(entry.get(scope.valueField()));
+                if (value == null) {
+                    continue;
+                }
+                int depth = scopeDepth(entry, classId, gradeId);
+                if (depth < 0) {
+                    continue;
+                }
+                Object rawCourse = entry.get(scope.objectField());
+                Long targetCourse = longValue(rawCourse);
+                if (rawCourse != null && targetCourse == null) {
+                    continue;
+                }
+                int baseTier;
+                if (targetCourse == null) {
+                    baseTier = 6;
+                } else if (Objects.equals(targetCourse, courseId)) {
+                    baseTier = isGroupExpanded(entry) ? 3 : 0;
+                } else {
+                    continue;
+                }
+                int index = baseTier + (2 - depth);
+                tiers[index] = stricter(tiers[index], value, requirement.control());
+            }
+        }
+        for (ThresholdSelection candidate : tiers) {
+            if (candidate != null) {
+                return candidate;
+            }
+        }
+        return null;
+    }
+
+    /** Returns 2 for matching class, 1 for matching grade, 0 for school, or -1 if unmatched/invalid. */
+    private static int scopeDepth(Map<String, Object> entry, Long classId, Long gradeId) {
+        Object rawClass = entry.get(ConstraintParams.CLASS_ID);
+        Object rawGrade = entry.get(ConstraintParams.GRADE_ID);
+        if (rawClass != null && rawGrade != null) {
+            return -1;
+        }
+        if (rawClass != null) {
+            Long targetClass = longValue(rawClass);
+            return targetClass != null && Objects.equals(targetClass, classId) ? 2 : -1;
+        }
+        if (rawGrade != null) {
+            Long targetGrade = longValue(rawGrade);
+            return targetGrade != null && Objects.equals(targetGrade, gradeId) ? 1 : -1;
+        }
+        return 0;
+    }
 
     /**
      * Picks the threshold rule that governs one object: the object's own live rule
