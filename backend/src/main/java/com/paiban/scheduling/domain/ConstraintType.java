@@ -35,6 +35,13 @@ public enum ConstraintType {
                     Param.idOptional("classId", "行政班（留空表示全校）"),
                     Param.day("dayOfWeek", "星期"),
                     Param.period("periodNo", "第几节"))),
+    COURSE_FIXED_SLOT("课程固排", Category.PEDAGOGY, true, 100,
+            "将本学期任课表中已开设的指定课程固定安排在指定课节（未开课的行政班不受影响）",
+            List.of(Param.id("courseId", "课程"),
+                    Param.idOptional("gradeId", "年级（留空表示全校）"),
+                    Param.idOptional("classId", "行政班（留空表示全校）"),
+                    Param.day("dayOfWeek", "星期"),
+                    Param.period("periodNo", "第几节"))),
     SAME_COURSE_ONCE_PER_DAY("同一课程一天最多一节", Category.PEDAGOGY, true, 100,
             "同一班级的同一课程每天最多安排一节",
             List.of(Param.idOptional("courseId", "课程（留空表示全部）"))),
@@ -110,6 +117,7 @@ public enum ConstraintType {
             CLASS_UNAVAILABLE,
             TEACHER_UNAVAILABLE,
             COURSE_UNAVAILABLE,
+            COURSE_FIXED_SLOT,
             SAME_COURSE_ONCE_PER_DAY,
             CONSECUTIVE_LESSONS,
             COURSE_SPREAD,
@@ -133,7 +141,8 @@ public enum ConstraintType {
             CLASS_UNAVAILABLE,
             TEACHER_UNAVAILABLE,
             TEACHER_PREFERRED_SLOT,
-            COURSE_UNAVAILABLE);
+            COURSE_UNAVAILABLE,
+            COURSE_FIXED_SLOT);
 
     /**
      * Where a threshold type reads its scope and its number from: the object field is
@@ -270,6 +279,7 @@ public enum ConstraintType {
     /** True for high-frequency course rules that allow narrowing by gradeId or classId. */
     public boolean supportsCourseScopeNarrowing() {
         return this == COURSE_UNAVAILABLE
+                || this == COURSE_FIXED_SLOT
                 || this == MAIN_SUBJECT_MORNING
                 || this == COURSE_MAX_PER_DAY;
     }
@@ -285,7 +295,7 @@ public enum ConstraintType {
     }
 
     public boolean supportsNaturalLanguage() {
-        return this != CLASS_UNAVAILABLE;
+        return this != CLASS_UNAVAILABLE && this != COURSE_FIXED_SLOT;
     }
 
     /**

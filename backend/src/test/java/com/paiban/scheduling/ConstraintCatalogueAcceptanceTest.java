@@ -114,6 +114,10 @@ class ConstraintCatalogueAcceptanceTest extends ApiIntegrationTest {
                         List.of(params("courseId", Course.CHINESE, "dayOfWeek", 1, "periodNo", 2)),
                         List.of(lesson(1, 2, Course.CHINESE, Teacher.MATH, Class.A)),
                         "COURSE_UNAVAILABLE", false)),
+                Arguments.of(new Case("课程固排", "COURSE_FIXED_SLOT", false, true, 100,
+                        List.of(params("courseId", Course.CHINESE, "dayOfWeek", 1, "periodNo", 1)),
+                        List.of(lesson(1, 2, Course.CHINESE, Teacher.MATH, Class.A)),
+                        "COURSE_FIXED_SLOT", true)),
                 Arguments.of(new Case("同课程一天一节", "SAME_COURSE_ONCE_PER_DAY", false, true, 100,
                         List.of(params("courseId", Course.CHINESE)),
                         List.of(lesson(1, 1, Course.CHINESE, Teacher.MATH, Class.A),
@@ -287,7 +291,7 @@ class ConstraintCatalogueAcceptanceTest extends ApiIntegrationTest {
         Set<String> covered = catalogue()
                 .map(arguments -> ((Case) arguments.get()[0]).type())
                 .collect(Collectors.toSet());
-        assertThat(covered).hasSize(18);
+        assertThat(covered).hasSize(19);
         assertThat(covered).containsExactlyInAnyOrderElementsOf(
                 ConstraintType.activeValues().stream().map(Enum::name).toList());
     }

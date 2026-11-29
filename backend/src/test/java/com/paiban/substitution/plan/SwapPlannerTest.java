@@ -665,6 +665,66 @@ class SwapPlannerTest {
                 .containsExactlyInAnyOrder(first, third);
     }
 
+    @Test
+    void courseFixedSlotBlocksDisplacingSwapAndAllowsCycleKeepingCourseInSlot() throws Exception {
+        ObjectMapper mapper = new ObjectMapper();
+        ConstraintConfig fixedCfg = config(ConstraintType.COURSE_FIXED_SLOT, true, 100, mapper);
+        ConstraintEntry fixedEntry = new ConstraintEntry();
+        fixedEntry.setType(ConstraintType.COURSE_FIXED_SLOT.name());
+        fixedEntry.setCreatedAt(Instant.EPOCH);
+        fixedEntry.setEnabled(true);
+        fixedEntry.setHard(true);
+        fixedEntry.setParamsJson(mapper.writeValueAsString(
+                Map.of("courseId", 1L, "dayOfWeek", 1, "periodNo", 1)));
+        ConstraintSettings settings = ConstraintSettings.from(
+                List.of(config(ConstraintType.TEACHER_CONFLICT, true, 100, mapper),
+                        config(ConstraintType.CLASS_CONFLICT, true, 100, mapper),
+                        fixedCfg),
+                List.of(fixedEntry), mapper);
+
+        // 1. Without another Math lesson in window, swapping Mon P1 (Math) -> Mon P2 (Chinese) is blocked
+        PlanFixtures.Builder blockedBuilder = base().settings(settings);
+        long monMath = blockedBuilder.addLesson(CLASS_1, 1, 1, 1, 1);
+        long monChi = blockedBuilder.addLesson(CLASS_1, 2, 2, 1, 2);
+        PlanSnapshot blockedSnapshot = blockedBuilder.build();
+
+        PlanningResult blocked = SwapPlanner.plan(
+                blockedSnapshot,
+                new SwapPlanner.Request(CLASS_1, monMath, PlanFixtures.date(1),
+                        PlanFixtures.periodId(1, 2)),
+                SwapPlanner.Options.defaults());
+        assertThat(blocked.candidates()).isEmpty();
+        assertThat(blocked.diagnoses()).extracting(PlanDiagnosis::code)
+                .contains("COURSE_FIXED_SLOT");
+
+        PlanVerifier.Result verifiedBad = PlanVerifier.verify(
+                blockedSnapshot,
+                List.of(move(monMath, 1, 1, 1, 1, 1, 2, 0),
+                        move(monChi, 2, 2, 1, 2, 1, 1, 1)),
+                PlanVerifier.Kind.SWAP, -1);
+        assertThat(verifiedBad.passed()).isFalse();
+        assertThat(verifiedBad.issues()).extracting(PlanVerifier.Issue::code)
+                .contains("COURSE_FIXED_SLOT");
+
+        // 2. Swapping a second Math lesson on Tue P1 -> Tue P2 succeeds (Mon P1 is unaffected)
+        PlanFixtures.Builder freeBuilder = base().settings(settings);
+        freeBuilder.addLesson(CLASS_1, 1, 1, 1, 1);
+        long tueMath = freeBuilder.addLesson(CLASS_1, 1, 1, 2, 1);
+        freeBuilder.addLesson(CLASS_1, 2, 2, 2, 2);
+        PlanSnapshot freeSnapshot = freeBuilder.build();
+
+        PlanningResult allowed = SwapPlanner.plan(
+                freeSnapshot,
+                new SwapPlanner.Request(CLASS_1, tueMath, PlanFixtures.date(2),
+                        PlanFixtures.periodId(2, 2)),
+                SwapPlanner.Options.defaults());
+        assertThat(allowed.candidates()).isNotEmpty();
+        CandidatePlan plan = allowed.candidates().get(0);
+        assertThat(PlanVerifier.verify(
+                freeSnapshot, plan.moves(), PlanVerifier.Kind.SWAP, plan.softPenalty()).passed())
+                .isTrue();
+    }
+
     private static PlanFixtures.Builder base() {
         PlanFixtures.Builder builder = PlanFixtures.builder()
                 .adminClass(CLASS_1, "高一1班", 45, null)

@@ -34,6 +34,7 @@ import com.paiban.scheduling.domain.RuleGroupRepository;
 import com.paiban.scheduling.domain.RuleGroupType;
 import com.paiban.scheduling.solver.ConstraintParams;
 import com.paiban.scheduling.solver.ConstraintSettings;
+import com.paiban.scheduling.solver.CourseFixedSlotResolver;
 import com.paiban.scheduling.web.ConstraintDtos.ConstraintConfigDto;
 import com.paiban.scheduling.web.ConstraintDtos.ConstraintConfigRequest;
 import com.paiban.scheduling.web.ConstraintDtos.ConstraintEntryDto;
@@ -374,8 +375,26 @@ public class ConstraintConfigService {
         if (!refusalErrors(planning).isEmpty()) {
             return List.of();
         }
-        String message = capacity.message(resolved, settingsOf(resolved, planning));
-        return StringUtils.hasText(message) ? List.of(message) : List.of();
+        ConstraintSettings settings = settingsOf(resolved, planning);
+        List<String> warnings = new ArrayList<>();
+        String message = capacity.message(resolved, settings);
+        if (StringUtils.hasText(message)) {
+            warnings.add(message);
+        }
+        if (!settings.requirements(ConstraintType.COURSE_FIXED_SLOT).isEmpty()) {
+            Set<CourseFixedSlotResolver.ClassCourse> offered = capacity.offeredCourses(resolved);
+            if (!offered.isEmpty()) {
+                Map<Long, Long> gradeByClass = capacity.gradeByClass(resolved);
+                Map<Long, String> classNames = new HashMap<>();
+                adminClasses.findBySemesterIdOrderByGradeIdAscNameAsc(resolved)
+                        .forEach(item -> classNames.put(item.getId(), item.getName()));
+                Map<Long, String> courseNames = new HashMap<>();
+                courses.findAll().forEach(item -> courseNames.put(item.getId(), item.getName()));
+                warnings.addAll(CourseFixedSlotResolver.overlapWarnings(
+                        settings, offered, gradeByClass, classNames, courseNames));
+            }
+        }
+        return warnings;
     }
 
     /**
@@ -1475,7 +1494,8 @@ public class ConstraintConfigService {
         }
         String location = location(type, position);
         switch (type) {
-            case TEACHER_UNAVAILABLE, TEACHER_PREFERRED_SLOT, COURSE_UNAVAILABLE, CLASS_UNAVAILABLE -> {
+            case TEACHER_UNAVAILABLE, TEACHER_PREFERRED_SLOT, COURSE_UNAVAILABLE, CLASS_UNAVAILABLE,
+                    COURSE_FIXED_SLOT -> {
                 // A time group replaces the explicit slot; its members are checked when
                 // the group is edited, not on every rule save.
                 if (!hasTimeGroup(params)) {

@@ -9,6 +9,7 @@ import {
   CLASS_MAX_PER_DAY,
   CLASS_UNAVAILABLE,
   CONSECUTIVE_LESSONS,
+  COURSE_FIXED_SLOT,
   COURSE_MAX_PER_DAY,
   COURSE_SPREAD,
   COURSE_UNAVAILABLE,
@@ -117,11 +118,11 @@ const names: RuleNames = {
   timeGroup: (id) => (id === 3 ? '上午' : `时间组${id}`),
 }
 
-describe('rule compiler: 16 createable types', () => {
-  it('offers exactly the 16 types, grouped by sentence shape', () => {
-    expect(RULE_TYPES).toHaveLength(16)
+describe('rule compiler: 17 createable types', () => {
+  it('offers exactly the 17 types, grouped by sentence shape', () => {
+    expect(RULE_TYPES).toHaveLength(17)
     expect(RULE_GROUPS.flatMap((group) => group.types)).toEqual(RULE_TYPES)
-    expect(new Set(RULE_TYPES).size).toBe(16)
+    expect(new Set(RULE_TYPES).size).toBe(17)
     expect(RULE_SPECS[CLASS_GAP_MINIMIZED].hardOnly).toBe(false)
     expect(RULE_SPECS[CLASS_UNAVAILABLE].hardOnly).toBe(true)
   })
@@ -1255,14 +1256,61 @@ describe('fixed activity block (activityLabel) on CLASS_UNAVAILABLE', () => {
 describe('high-frequency course rules: gradeId and classId scope narrowing', () => {
   const options = { allClassIds: [1, 2, 3] }
 
-  it('marks only the 3 high-frequency course rules as allowCourseScope', () => {
+  it('marks only the 4 high-frequency course rules as allowCourseScope', () => {
     expect(RULE_SPECS[COURSE_UNAVAILABLE].allowCourseScope).toBe(true)
+    expect(RULE_SPECS[COURSE_FIXED_SLOT].allowCourseScope).toBe(true)
     expect(RULE_SPECS[MAIN_SUBJECT_MORNING].allowCourseScope).toBe(true)
     expect(RULE_SPECS[COURSE_MAX_PER_DAY].allowCourseScope).toBe(true)
     expect(RULE_SPECS[SAME_COURSE_ONCE_PER_DAY].allowCourseScope).toBe(false)
     expect(RULE_SPECS[COURSE_SPREAD].allowCourseScope).toBe(false)
     expect(RULE_SPECS[CONSECUTIVE_LESSONS].allowCourseScope).toBe(false)
     expect(RULE_SPECS[PE_LAST_PERIOD_AVOID].allowCourseScope).toBe(false)
+  })
+
+  it('round-trips COURSE_FIXED_SLOT with gradeId/classId, courseGroupId, timeGroupId and HARD/SOFT', () => {
+    const cards = [
+      cardFromInputs([{
+        type: COURSE_FIXED_SLOT, courseId: 9, gradeId: 2, days: [1], periodNos: [7], strength: 'HARD',
+      }]),
+      cardFromInputs([{
+        type: COURSE_FIXED_SLOT, courseGroupId: 21, classId: 3, timeGroupId: 31, strength: 'SOFT',
+      }]),
+    ]
+    expect(describeRule(cards[0].sentences[0], names)).toBe('九年级 数学 固定排在 周一第 7 节')
+    expect(describeRule(cards[1].sentences[0], names)).toBe('八年级1班 技能课 每门固定排在 时间组31')
+    expect(cardTarget(cards[0])).toBe('COURSE')
+
+    const payload = configsFromCards([], cards, { classIds: options.allClassIds })
+    expect(payload).toHaveLength(1)
+    expect(payload[0].type).toBe('COURSE_FIXED_SLOT')
+    expect(payload[0].entries?.map((e) => ({ params: e.params, hard: e.hard }))).toEqual([
+      { params: { courseId: 9, gradeId: 2, dayOfWeek: 1, periodNo: 7 }, hard: true },
+      { params: { courseGroupId: 21, classId: 3, timeGroupId: 31 }, hard: false },
+    ])
+
+    const dtos: ConstraintConfigDto[] = payload.map((req) => ({
+      type: req.type,
+      params: {},
+      weight: req.weight ?? 100,
+      hard: req.hard ?? true,
+      enabled: req.enabled ?? true,
+      entries: (req.entries ?? []).map((row, idx) => ({
+        id: idx + 1,
+        params: row.params,
+        enabled: row.enabled ?? true,
+        hard: row.hard ?? null,
+        weight: row.weight ?? null,
+        groupKey: row.groupKey ?? null,
+      })),
+    }))
+    const reloaded = cardsFromState(dtos, options)
+    expect(reloaded).toHaveLength(2)
+    expect(reloaded[0].sentences[0]).toMatchObject({
+      type: COURSE_FIXED_SLOT, courseId: 9, gradeId: 2, classId: null, days: [1], periodNos: [7], strength: 'HARD',
+    })
+    expect(reloaded[1].sentences[0]).toMatchObject({
+      type: COURSE_FIXED_SLOT, courseGroupId: 21, classId: 3, gradeId: null, timeGroupId: 31, strength: 'SOFT',
+    })
   })
 
   it('round-trips COURSE_UNAVAILABLE, MAIN_SUBJECT_MORNING and COURSE_MAX_PER_DAY with gradeId and classId', () => {

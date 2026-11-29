@@ -6,6 +6,7 @@ import ai.timefold.solver.core.api.domain.solution.PlanningSolution;
 import ai.timefold.solver.core.api.domain.solution.ProblemFactCollectionProperty;
 import ai.timefold.solver.core.api.domain.valuerange.ValueRangeProvider;
 import ai.timefold.solver.core.api.score.buildin.hardsoft.HardSoftScore;
+import com.paiban.scheduling.solver.CourseFixedSlotResolver.FixedCourseSlotFact;
 import java.util.List;
 
 /**
@@ -17,13 +18,22 @@ public class TimetableSolution {
 
     private List<Lesson> lessons;
     private List<PeriodSlot> periods;
+    private List<FixedCourseSlotFact> fixedCourseSlots;
     private HardSoftScore score;
 
     public TimetableSolution() {}
 
     public TimetableSolution(List<Lesson> lessons, List<PeriodSlot> periods) {
+        this(lessons, periods, List.of());
+    }
+
+    public TimetableSolution(
+            List<Lesson> lessons,
+            List<PeriodSlot> periods,
+            List<FixedCourseSlotFact> fixedCourseSlots) {
         this.lessons = lessons;
         this.periods = periods;
+        this.fixedCourseSlots = fixedCourseSlots == null ? List.of() : fixedCourseSlots;
     }
 
     @PlanningEntityCollectionProperty
@@ -43,6 +53,15 @@ public class TimetableSolution {
 
     public void setPeriods(List<PeriodSlot> periods) {
         this.periods = periods;
+    }
+
+    @ProblemFactCollectionProperty
+    public List<FixedCourseSlotFact> getFixedCourseSlots() {
+        return fixedCourseSlots == null ? List.of() : fixedCourseSlots;
+    }
+
+    public void setFixedCourseSlots(List<FixedCourseSlotFact> fixedCourseSlots) {
+        this.fixedCourseSlots = fixedCourseSlots;
     }
 
     @PlanningScore

@@ -6,6 +6,7 @@ import com.paiban.scheduling.constraint.ConstraintContext.CourseView;
 import com.paiban.scheduling.constraint.ConstraintContext.PeriodView;
 import com.paiban.scheduling.constraint.ConstraintContext.TeacherView;
 import com.paiban.scheduling.solver.ConstraintSettings;
+import com.paiban.scheduling.solver.CourseFixedSlotResolver.ClassCourse;
 import com.paiban.timetable.overlay.TimetableOverlay;
 import com.paiban.timetable.overlay.TimetableOverlay.BaselineSlot;
 import com.paiban.timetable.overlay.TimetableOverlay.OverlayRow;
@@ -20,8 +21,10 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HexFormat;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * Read-only, database-free view of a published timetable plus every effective
@@ -103,7 +106,30 @@ public record PlanSnapshot(long semesterId,
     }
 
     public ConstraintContext context() {
-        return new ConstraintContext(periods, courses, teachers, classes, settings);
+        return new ConstraintContext(
+                periods, courses, teachers, classes, settings, offeredCourses(), null);
+    }
+
+    public ConstraintContext contextForDay(int dayOfWeek) {
+        return new ConstraintContext(
+                periods, courses, teachers, classes, settings, offeredCourses(), dayOfWeek);
+    }
+
+    public Set<ClassCourse> offeredCourses() {
+        Set<ClassCourse> offered = new LinkedHashSet<>();
+        for (BaselineLesson lesson : baseline) {
+            offered.add(new ClassCourse(lesson.classId(), lesson.courseId()));
+        }
+        return Set.copyOf(offered);
+    }
+
+    public boolean offersCourse(long classId, long courseId) {
+        for (BaselineLesson lesson : baseline) {
+            if (lesson.classId() == classId && lesson.courseId() == courseId) {
+                return true;
+            }
+        }
+        return false;
     }
 
     public int studentCount(long classId) {

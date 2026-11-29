@@ -412,6 +412,13 @@ describe('RuleSentenceEditor: course scope narrowing (ticket 02)', () => {
     await setSelect(wrapper, 'rule-type', 'COURSE_MAX_PER_DAY')
     expect(wrapper.find('[data-testid="rule-course-scope"]').exists()).toBe(true)
 
+    await setSelect(wrapper, 'rule-type', 'COURSE_FIXED_SLOT')
+    expect(wrapper.find('[data-testid="rule-course-scope"]').exists()).toBe(true)
+    await setSelect(wrapper, 'rule-course-scope', 'grade:2')
+    await setSelect(wrapper, 'rule-days', [1])
+    await setPeriods(wrapper, [7])
+    expect(wrapper.find('[data-testid="rule-preview"]').text()).toContain('九年级 数学 固定排在 周一第 7 节')
+
     await setSelect(wrapper, 'rule-type', 'COURSE_SPREAD')
     expect(wrapper.find('[data-testid="rule-course-scope"]').exists()).toBe(false)
     expect(wrapper.find('[data-testid="rule-preview"]').text()).toBe('预览：数学 分散到不同天')
