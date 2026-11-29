@@ -25,6 +25,7 @@ import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
 import java.time.Clock;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.util.List;
 import java.util.stream.Collectors;
 import org.springframework.stereotype.Service;
@@ -146,9 +147,12 @@ public class SubstitutionApprovalService {
         String comment = StringUtils.hasText(body == null ? null : body.comment())
                 ? body.comment().trim() : null;
         Instant now = clock.instant();
-        // 再次调整：同一实例的旧生效行退出，新行接管（同一时刻只留一条 EFFECTIVE）。
-        effects.retireEffectiveRowAt(entry.getId(), request.getEffectiveDate());
-        Substitution substitution = effects.createCoverSubstitution(request, finalTeacherId, current);
+        // 再次调整：同一实例的旧生效行退出并继承原始授课实例日期，新行接管（同一时刻只留一条 EFFECTIVE）。
+        LocalDate originalLessonDate = effects
+                .retireEffectiveRowAt(entry.getId(), request.getEffectiveDate())
+                .orElse(request.getEffectiveDate());
+        Substitution substitution = effects.createCoverSubstitution(
+                request, finalTeacherId, current, originalLessonDate);
         request.setFinalTeacherId(finalTeacherId);
         request.setStatus(SubstitutionRequest.EFFECTIVE);
         request.setApproverUserId(user.getId());

@@ -46,6 +46,14 @@ public class Substitution {
     private LocalDate effectiveDate;
 
     /**
+     * 不可变的原始授课实例日期：首次创建新格式调代时等于基线授课日期；
+     * 连续代课、连续调课或先调再代均从被退役的生效行继承该值，用于始终识别最初被移出的基线日期。
+     * 旧格式历史行（lesson_date 为空）为 NULL。
+     */
+    @Column(name = "original_lesson_date")
+    private LocalDate originalLessonDate;
+
+    /**
      * 新格式：本笔覆盖对应的原始授课日期（实例身份 = 学期 + 条目 + 该日期），
      * 非空表示只影响这一天；NULL 表示旧格式历史行，按「自 effective_date 起持续覆盖」读取。
      */

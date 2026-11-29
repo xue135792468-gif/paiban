@@ -97,11 +97,12 @@ public class PlanSnapshotFactory {
                 .toList();
         List<AppliedSubstitution> applied = substitutions
                 .findBySemesterIdAndStatus(semesterId, Substitution.EFFECTIVE).stream()
+                .filter(item -> item.getEntryId() != null)
                 .map(item -> new AppliedSubstitution(
                         item.getId(), item.getEntryId(), item.getEffectiveDate(),
-                        item.getLessonDate(), item.getTargetLessonDate(), item.getCreatedAt(),
-                        item.getNewPeriodId(), item.getNewDayOfWeek(), item.getNewPeriodNo(),
-                        item.getSubstituteTeacherId(), item.getType()))
+                        item.getOriginalLessonDate(), item.getLessonDate(), item.getTargetLessonDate(),
+                        item.getCreatedAt(), item.getNewPeriodId(), item.getNewDayOfWeek(),
+                        item.getNewPeriodNo(), item.getSubstituteTeacherId(), item.getType()))
                 .toList();
         // The same settings snapshot the solver and the draft check use, so the
         // planner, the verifier and the CLI judge a plan by one rule set.

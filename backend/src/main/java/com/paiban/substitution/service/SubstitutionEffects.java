@@ -65,24 +65,32 @@ public class SubstitutionEffects {
 
     public Substitution createCoverSubstitution(
             SubstitutionRequest request, Long substituteTeacherId) {
-        return createCoverSubstitution(request, substituteTeacherId, null);
+        return createCoverSubstitution(request, substituteTeacherId, null, request.getEffectiveDate());
+    }
+
+    public Substitution createCoverSubstitution(
+            SubstitutionRequest request, Long substituteTeacherId,
+            PlanSnapshot.ScheduledLesson placement) {
+        return createCoverSubstitution(request, substituteTeacherId, placement, request.getEffectiveDate());
     }
 
     /**
      * 代课生效行。{@code placement} 非空时沿用该实例当前的槽位：代课只换教师不换
      * 时间，实例被调课移到别的节次/日期后，覆盖行仍须完整描述它当前的落点，
-     * 否则读模型会把这个实例退回基线槽。这里只搬槽位，不建修订链（无前驱申请、
-     * 无修订类型）。
+     * 否则读模型会把这个实例退回基线槽；{@code originalLessonDate} 继承最初被移出的
+     * 基线授课日期，避免后续连续代课/调课导致原槽复活。
      */
     public Substitution createCoverSubstitution(
             SubstitutionRequest request, Long substituteTeacherId,
-            PlanSnapshot.ScheduledLesson placement) {
+            PlanSnapshot.ScheduledLesson placement, LocalDate originalLessonDate) {
         Substitution substitution = new Substitution();
         substitution.setSemesterId(request.getSemesterId());
         substitution.setRequestId(request.getId());
         substitution.setEntryId(request.getEntryId());
         substitution.setEffectiveDate(request.getEffectiveDate());
         // 新格式：代课只影响所指的授课实例（学期 + 条目 + 原始授课日期）。
+        substitution.setOriginalLessonDate(
+                originalLessonDate != null ? originalLessonDate : request.getEffectiveDate());
         substitution.setLessonDate(request.getEffectiveDate());
         substitution.setOriginalTeacherId(request.getOriginalTeacherId());
         substitution.setSubstituteTeacherId(substituteTeacherId);
@@ -100,12 +108,22 @@ public class SubstitutionEffects {
     /** One row per moved lesson; the teacher follows the lesson. */
     public Substitution createSwapSubstitution(
             SubstitutionRequest request, Long planId, PlanMove move, Instant now) {
+        return createSwapSubstitution(request, planId, move, move.fromDate(), now);
+    }
+
+    /** One row per moved lesson, preserving the immutable {@code originalLessonDate}. */
+    public Substitution createSwapSubstitution(
+            SubstitutionRequest request, Long planId, PlanMove move,
+            LocalDate originalLessonDate, Instant now) {
         Substitution substitution = new Substitution();
         substitution.setSemesterId(request.getSemesterId());
         substitution.setRequestId(request.getId());
         substitution.setEntryId(move.entryId());
         substitution.setEffectiveDate(move.fromDate());
-        // 新格式：来源实例 = 基线来源日（移出），落点实例 = 目标日。
+        // 新格式：来源实例 = 当前移出日（fromDate），落点实例 = 目标日（toDate），
+        // 最初基线实例日期继承自被退役行（首次调课时等于 fromDate）。
+        substitution.setOriginalLessonDate(
+                originalLessonDate != null ? originalLessonDate : move.fromDate());
         substitution.setLessonDate(move.fromDate());
         substitution.setTargetLessonDate(move.toDate());
         substitution.setOriginalTeacherId(move.teacherId());
@@ -121,38 +139,38 @@ public class SubstitutionEffects {
     }
 
     /**
-     * 该授课实例（条目 + 授课日期）的当前生效行退出「当前有效安排」：行保留、
-     * 内容不改写，只把状态迁到 CANCELLED。命中口径与读模型一致——覆盖行看
-     * lessonDate，调课行看落点 targetLessonDate。再次调整 = 旧行退出 + 新行生效，
-     * 同一实例同一时刻只留一条 EFFECTIVE（不建修订链、不写 SUPERSEDED）。
+     * 该授课实例（条目 + 当前落点日期）的生效行退出「当前有效安排」：行保留、
+     * 内容不改写，只把状态迁到 CANCELLED，并返回其不可变的原始授课实例日期供后续行继承。
+     * 命中口径与读模型一致——覆盖行看 lessonDate，调课行看落点 targetLessonDate。
      */
-    public void retireEffectiveRowAt(Long entryId, LocalDate lessonDate) {
+    public java.util.Optional<LocalDate> retireEffectiveRowAt(Long entryId, LocalDate lessonDate) {
+        LocalDate inheritedOrigin = null;
         for (Substitution row : substitutions.findByEntryId(entryId)) {
-            if (!Substitution.EFFECTIVE.equals(row.getStatus())) {
+            if (!Substitution.EFFECTIVE.equals(row.getStatus()) || row.getLessonDate() == null) {
                 continue;
             }
-            boolean sameInstance = lessonDate.equals(row.getLessonDate())
-                    || lessonDate.equals(row.getTargetLessonDate());
-            if (sameInstance) {
+            LocalDate landing = row.getTargetLessonDate() != null
+                    ? row.getTargetLessonDate() : row.getLessonDate();
+            if (lessonDate.equals(landing)) {
+                inheritedOrigin = row.getOriginalLessonDate() != null
+                        ? row.getOriginalLessonDate() : row.getLessonDate();
                 row.setStatus(Substitution.CANCELLED);
                 substitutions.save(row);
             }
         }
+        return java.util.Optional.ofNullable(inheritedOrigin);
     }
 
     /**
-     * 同一实例的旧生效行退出「当前有效安排」：行保留、内容不改写，只把状态迁到
-     * CANCELLED，读模型只装载 EFFECTIVE 行，因此这次状态迁移就是原子的版本切换。
+     * 两阶段精确退役：为置换环的每一步按 (entryId, fromDate) 退役对应当前落点上的生效行，
+     * 并返回每一步继承的不可变原始授课实例日期，绝不波及其他周的安排。
      */
-    public void retireEffectiveRowsOfEntries(java.util.Collection<Long> entryIds) {
-        for (Long entryId : entryIds) {
-            for (Substitution row : substitutions.findByEntryId(entryId)) {
-                if (Substitution.EFFECTIVE.equals(row.getStatus())) {
-                    row.setStatus(Substitution.CANCELLED);
-                    substitutions.save(row);
-                }
-            }
+    public List<LocalDate> retireEffectiveRowsForMoves(List<PlanMove> moves) {
+        List<LocalDate> origins = new java.util.ArrayList<>(moves.size());
+        for (PlanMove move : moves) {
+            origins.add(retireEffectiveRowAt(move.entryId(), move.fromDate()).orElse(move.fromDate()));
         }
+        return origins;
     }
 
     public void recordHistory(Long requestId, String from, String to, String actor, String comment) {
