@@ -4,7 +4,7 @@
 
 **Blocked by:** 02 — 高频课程规则按年级/行政班收窄范围
 
-**Status:** ready-for-agent
+**Status:** in-progress
 
 参考：[正式规格](../spec.md)、[ADR-0039](../../../docs/adr/0039-course-fixed-slot-fixed-activity-and-ai-grounding.md)
 

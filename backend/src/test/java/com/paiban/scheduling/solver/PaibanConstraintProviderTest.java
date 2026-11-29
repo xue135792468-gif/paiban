@@ -151,6 +151,56 @@ class PaibanConstraintProviderTest {
         assertThat(solution.getScore().softScore()).isEqualTo(-25);
     }
 
+    @Test
+    void courseFixedSlotFactRequiresAtLeastOneLessonAndDeduplicatesOverlaps() throws Exception {
+        ObjectMapper mapper = new ObjectMapper();
+        long grade9 = 90L;
+        long class91 = 501L;
+        long class92 = 502L;
+        long math = 601L;
+        long chinese = 602L;
+
+        ConstraintConfig cfg = config(ConstraintType.COURSE_FIXED_SLOT, true, 100);
+        ConstraintEntry softLow = entry(ConstraintType.COURSE_FIXED_SLOT,
+                Map.of("courseId", math, "dayOfWeek", 1, "periodNo", 1), false, 30, mapper);
+        ConstraintEntry softHigh = entry(ConstraintType.COURSE_FIXED_SLOT,
+                Map.of("courseId", math, "gradeId", grade9, "dayOfWeek", 1, "periodNo", 1),
+                false, 75, mapper);
+        ConstraintEntry hardClass = entry(ConstraintType.COURSE_FIXED_SLOT,
+                Map.of("courseId", math, "classId", class92, "dayOfWeek", 1, "periodNo", 2),
+                true, 100, mapper);
+
+        ConstraintSettings settings = ConstraintSettings.from(
+                List.of(cfg), List.of(softLow, softHigh, hardClass), mapper);
+        ConstraintSettingsHolder.set(settings);
+
+        List<CourseFixedSlotResolver.ClassCourse> offered = List.of(
+                new CourseFixedSlotResolver.ClassCourse(class91, math),
+                new CourseFixedSlotResolver.ClassCourse(class92, math),
+                new CourseFixedSlotResolver.ClassCourse(class92, chinese));
+        Map<Long, Long> gradeByClass = Map.of(class91, grade9, class92, grade9);
+        List<CourseFixedSlotResolver.FixedCourseSlotFact> facts =
+                CourseFixedSlotResolver.resolve(settings, offered, gradeByClass);
+
+        // class91 has math at Mon P2 (misses merged softHigh=75 at Mon P1 -> -75 soft, NOT -105)
+        // class91 also has math at Tue P1 (extra lesson schedules freely without penalty)
+        PeriodSlot tue1 = new PeriodSlot(3L, 2, 1, true, false);
+        Lesson l91a = scopedLesson(1L, math, 10L, class91, grade9, MON2);
+        Lesson l91b = scopedLesson(2L, math, 10L, class91, grade9, tue1);
+        // class92 has math at Mon P1 (satisfies soft at Mon P1) but misses hard at Mon P2 -> -1 hard
+        Lesson l92 = scopedLesson(3L, math, 11L, class92, grade9, MON1);
+        // class92 also has Chinese at Mon P2 (not Math)
+        Lesson l92c = new Lesson(4L, 104L, chinese, "语文", 12L, class92, null, "语文", false, 40, 0, grade9);
+        l92c.setPeriod(MON2);
+
+        TimetableSolution solution = new TimetableSolution(
+                List.of(l91a, l91b, l92, l92c), List.of(MON1, MON2, tue1), facts);
+        scoreManager().updateScore(solution);
+
+        assertThat(solution.getScore().hardScore()).isEqualTo(-1);
+        assertThat(solution.getScore().softScore()).isEqualTo(-75);
+    }
+
     private static Lesson scopedLesson(
             long id, long courseId, long teacherId, long classId, long gradeId, PeriodSlot period) {
         Lesson lesson = new Lesson(id, 100L + id, courseId, "数学", teacherId, classId,

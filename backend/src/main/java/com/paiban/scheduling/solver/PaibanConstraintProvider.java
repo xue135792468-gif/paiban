@@ -59,6 +59,7 @@ public class PaibanConstraintProvider implements ConstraintProvider {
                                 lesson.getGradeId(),
                                 lesson.getPeriod().getDayOfWeek(),
                                 lesson.getPeriod().getPeriodNo())));
+        addCourseFixedSlots(factory, constraints, s);
 
         addOncePerDay(factory, constraints, s);
         addThreshold(factory, constraints, s, ConstraintType.TEACHER_MAX_PER_DAY, Lesson::getTeacherId);
@@ -548,5 +549,31 @@ public class PaibanConstraintProvider implements ConstraintProvider {
             best = Math.max(best, run);
         }
         return best;
+    }
+
+    private void addCourseFixedSlots(
+            ConstraintFactory f, List<Constraint> out, ConstraintSettings s) {
+        ConstraintType type = ConstraintType.COURSE_FIXED_SLOT;
+        for (Control control : controlsOf(s, type)) {
+            out.add(f.forEach(CourseFixedSlotResolver.FixedCourseSlotFact.class)
+                    .filter(fact -> control.equals(fact.control()))
+                    .ifNotExists(Lesson.class,
+                            Joiners.equal(
+                                    CourseFixedSlotResolver.FixedCourseSlotFact::adminClassId,
+                                    Lesson::getAdminClassId),
+                            Joiners.equal(
+                                    CourseFixedSlotResolver.FixedCourseSlotFact::courseId,
+                                    Lesson::getCourseId),
+                            Joiners.equal(
+                                    CourseFixedSlotResolver.FixedCourseSlotFact::dayOfWeek,
+                                    lesson -> lesson.getPeriod() == null
+                                            ? -1 : lesson.getPeriod().getDayOfWeek()),
+                            Joiners.equal(
+                                    CourseFixedSlotResolver.FixedCourseSlotFact::periodNo,
+                                    lesson -> lesson.getPeriod() == null
+                                            ? -1 : lesson.getPeriod().getPeriodNo()))
+                    .penalize(score(control))
+                    .asConstraint(constraintName(type, control)));
+        }
     }
 }

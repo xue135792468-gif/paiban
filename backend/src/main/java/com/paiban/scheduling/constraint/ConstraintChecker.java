@@ -10,6 +10,9 @@ import com.paiban.scheduling.solver.ConstraintParams;
 import com.paiban.scheduling.solver.ConstraintSettings;
 import com.paiban.scheduling.solver.ConstraintSettings.Control;
 import com.paiban.scheduling.solver.ConstraintSettings.Requirement;
+import com.paiban.scheduling.solver.CourseFixedSlotResolver;
+import com.paiban.scheduling.solver.CourseFixedSlotResolver.ClassCourse;
+import com.paiban.scheduling.solver.CourseFixedSlotResolver.FixedCourseSlotFact;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -366,6 +369,7 @@ public final class ConstraintChecker {
         checkConsecutive(ctx, s, classCourseDay, touched, out);
         checkClassGap(ctx, s, classDay, touched, out);
         checkTeacherMaxConsecutive(ctx, s, teacherPeriods, touched, out);
+        checkCourseFixedSlots(ctx, lessons, touched, out);
     }
 
     private record ThresholdMessage(String code, String message) {}
@@ -677,6 +681,7 @@ public final class ConstraintChecker {
                 }
             }
         }
+        total += softCourseFixedSlots(ctx, lessons);
         return total;
     }
 
@@ -938,5 +943,125 @@ public final class ConstraintChecker {
                 ? DAY_NAMES[period.dayOfWeek()]
                 : "周" + period.dayOfWeek();
         return day + "第" + period.periodNo() + "节";
+    }
+
+    /** Evaluates all {@code COURSE_FIXED_SLOT} rules across the given context and lessons. */
+    public static List<ConstraintViolation> checkCourseFixedSlots(
+            ConstraintContext ctx, List<LessonView> lessons) {
+        List<ConstraintViolation> out = new ArrayList<>();
+        checkCourseFixedSlots(ctx, lessons, null, out);
+        return out;
+    }
+
+    private static void checkCourseFixedSlots(
+            ConstraintContext ctx,
+            List<LessonView> lessons,
+            Touched touched,
+            List<ConstraintViolation> out) {
+        List<FixedCourseSlotFact> facts = fixedCourseSlotFacts(ctx, lessons);
+        if (facts.isEmpty()) {
+            return;
+        }
+        Set<String> present = presentCourseSlots(ctx, lessons);
+        Set<String> touchedClassSlots = null;
+        if (touched != null) {
+            touchedClassSlots = new HashSet<>();
+            for (LessonView lesson : lessons) {
+                if (!touched.lessons().contains(lesson.id())) {
+                    continue;
+                }
+                PeriodView period = periodOf(ctx, lesson);
+                if (period != null && lesson.classId() != null) {
+                    touchedClassSlots.add(
+                            lesson.classId() + "-" + period.dayOfWeek() + "-" + period.periodNo());
+                }
+            }
+        }
+        for (FixedCourseSlotFact fact : facts) {
+            if (!fact.control().hard()) {
+                continue;
+            }
+            if (touchedClassSlots != null && !touchedClassSlots.contains(
+                    fact.adminClassId() + "-" + fact.dayOfWeek() + "-" + fact.periodNo())) {
+                continue;
+            }
+            String slotKey = fact.adminClassId() + "-" + fact.courseId()
+                    + "-" + fact.dayOfWeek() + "-" + fact.periodNo();
+            if (!present.contains(slotKey)) {
+                out.add(new ConstraintViolation(
+                        ConstraintType.COURSE_FIXED_SLOT.name(),
+                        className(ctx, fact.adminClassId()) + " 的 "
+                                + courseName(ctx, fact.courseId()) + " 必须在 "
+                                + CourseFixedSlotResolver.slotLabel(fact.dayOfWeek(), fact.periodNo())
+                                + " 排课（课程固排）",
+                        null, true, "COURSE_FIXED_SLOT|" + slotKey));
+            }
+        }
+    }
+
+    private static int softCourseFixedSlots(ConstraintContext ctx, List<LessonView> lessons) {
+        List<FixedCourseSlotFact> facts = fixedCourseSlotFacts(ctx, lessons);
+        if (facts.isEmpty()) {
+            return 0;
+        }
+        Set<String> present = presentCourseSlots(ctx, lessons);
+        int total = 0;
+        for (FixedCourseSlotFact fact : facts) {
+            if (fact.control().hard()) {
+                continue;
+            }
+            String slotKey = fact.adminClassId() + "-" + fact.courseId()
+                    + "-" + fact.dayOfWeek() + "-" + fact.periodNo();
+            if (!present.contains(slotKey)) {
+                total += fact.control().weight();
+            }
+        }
+        return total;
+    }
+
+    private static List<FixedCourseSlotFact> fixedCourseSlotFacts(
+            ConstraintContext ctx, List<LessonView> lessons) {
+        if (ctx.settings().requirements(ConstraintType.COURSE_FIXED_SLOT).isEmpty()) {
+            return List.of();
+        }
+        Set<ClassCourse> offered = ctx.offeredCourses();
+        if (offered == null) {
+            Set<ClassCourse> derived = new LinkedHashSet<>();
+            for (LessonView lesson : lessons) {
+                if (lesson.classId() != null && lesson.courseId() != null) {
+                    derived.add(new ClassCourse(lesson.classId(), lesson.courseId()));
+                }
+            }
+            offered = derived;
+        }
+        if (offered.isEmpty()) {
+            return List.of();
+        }
+        Map<Long, Long> gradeByClass = new HashMap<>();
+        ctx.classes().forEach((id, view) -> {
+            if (view.gradeId() != null) {
+                gradeByClass.put(id, view.gradeId());
+            }
+        });
+        List<FixedCourseSlotFact> facts =
+                CourseFixedSlotResolver.resolve(ctx.settings(), offered, gradeByClass);
+        if (ctx.singleDayOfWeek() == null) {
+            return facts;
+        }
+        int day = ctx.singleDayOfWeek();
+        return facts.stream().filter(fact -> fact.dayOfWeek() == day).toList();
+    }
+
+    private static Set<String> presentCourseSlots(
+            ConstraintContext ctx, List<LessonView> lessons) {
+        Set<String> present = new HashSet<>();
+        for (LessonView lesson : lessons) {
+            PeriodView period = periodOf(ctx, lesson);
+            if (period != null && lesson.classId() != null && lesson.courseId() != null) {
+                present.add(lesson.classId() + "-" + lesson.courseId()
+                        + "-" + period.dayOfWeek() + "-" + period.periodNo());
+            }
+        }
+        return present;
     }
 }

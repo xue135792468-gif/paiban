@@ -44,6 +44,7 @@ export type RuleType =
   | 'CLASS_UNAVAILABLE'
   | 'TEACHER_UNAVAILABLE'
   | 'COURSE_UNAVAILABLE'
+  | 'COURSE_FIXED_SLOT'
   | 'COURSE_MAX_PER_DAY'
   | 'TEACHER_MAX_PER_DAY'
   | 'CLASS_MAX_PER_DAY'
@@ -61,6 +62,7 @@ export type RuleType =
 export const CLASS_UNAVAILABLE: RuleType = 'CLASS_UNAVAILABLE'
 export const TEACHER_UNAVAILABLE: RuleType = 'TEACHER_UNAVAILABLE'
 export const COURSE_UNAVAILABLE: RuleType = 'COURSE_UNAVAILABLE'
+export const COURSE_FIXED_SLOT: RuleType = 'COURSE_FIXED_SLOT'
 export const COURSE_MAX_PER_DAY: RuleType = 'COURSE_MAX_PER_DAY'
 export const TEACHER_MAX_PER_DAY: RuleType = 'TEACHER_MAX_PER_DAY'
 export const CLASS_MAX_PER_DAY: RuleType = 'CLASS_MAX_PER_DAY'
@@ -75,11 +77,12 @@ export const TEACHER_NO_FIRST_PERIOD: RuleType = 'TEACHER_NO_FIRST_PERIOD'
 export const TEACHER_DAY_OFF: RuleType = 'TEACHER_DAY_OFF'
 export const TEACHER_PREFERRED_SLOT: RuleType = 'TEACHER_PREFERRED_SLOT'
 
-/** The 16 types the sentence builder creates; the two system conflicts stay advanced-only. */
+/** The 17 types the sentence builder creates; the two system conflicts stay advanced-only. */
 export const RULE_TYPES: RuleType[] = [
   CLASS_UNAVAILABLE,
   TEACHER_UNAVAILABLE,
   COURSE_UNAVAILABLE,
+  COURSE_FIXED_SLOT,
   COURSE_MAX_PER_DAY,
   TEACHER_MAX_PER_DAY,
   CLASS_MAX_PER_DAY,
@@ -103,6 +106,7 @@ const KNOWN_ENTRY_BACKED = new Set<string>([
   'CLASS_UNAVAILABLE',
   'TEACHER_UNAVAILABLE',
   'COURSE_UNAVAILABLE',
+  'COURSE_FIXED_SLOT',
   'SAME_COURSE_ONCE_PER_DAY',
   'CONSECUTIVE_LESSONS',
   'COURSE_SPREAD',
@@ -190,6 +194,9 @@ export const RULE_SPECS: Record<RuleType, RuleSpec> = {
   COURSE_UNAVAILABLE: spec(COURSE_UNAVAILABLE, 'TIME', '不排课', 'COURSE', {
     course: 'REQUIRED', allowCourseScope: true, day: 'REQUIRED', periods: 'REQUIRED',
   }),
+  COURSE_FIXED_SLOT: spec(COURSE_FIXED_SLOT, 'TIME', '固定排课', 'COURSE', {
+    course: 'REQUIRED', allowCourseScope: true, day: 'REQUIRED', periods: 'REQUIRED', defaultWeight: 100,
+  }),
   COURSE_MAX_PER_DAY: spec(COURSE_MAX_PER_DAY, 'QUANTITY', '每天最多 N 节', 'COURSE', {
     course: 'OPTIONAL', coursePlaceholder: '全部课程', allowCourseScope: true,
     amount: { field: 'maxPerDay', label: '每天最多节数', min: 1, max: 8, defaultValue: 2 }, defaultWeight: 50,
@@ -244,7 +251,7 @@ export interface RuleGroupDef {
 
 /** The requirement dropdown order: one group per sentence shape. */
 export const RULE_GROUPS: RuleGroupDef[] = [
-  { group: 'TIME', label: '时段型', types: [CLASS_UNAVAILABLE, TEACHER_UNAVAILABLE, COURSE_UNAVAILABLE] },
+  { group: 'TIME', label: '时段型', types: [CLASS_UNAVAILABLE, TEACHER_UNAVAILABLE, COURSE_UNAVAILABLE, COURSE_FIXED_SLOT] },
   {
     group: 'QUANTITY',
     label: '数量型',
@@ -648,6 +655,8 @@ export function describeRule(
       return `${teacher} ${time} 不上课`
     case COURSE_UNAVAILABLE:
       return `${courseScope}${course} 不排在 ${time}`
+    case COURSE_FIXED_SLOT:
+      return `${courseScope}${course} ${courseEach}固定排在 ${time}`
     case COURSE_MAX_PER_DAY:
       return `${courseScope}${course} ${courseEach}每天最多 ${amount} 节`
     case TEACHER_MAX_PER_DAY:

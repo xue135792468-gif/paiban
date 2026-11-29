@@ -8,6 +8,7 @@ import com.paiban.scheduling.constraint.ConstraintViolation;
 import com.paiban.scheduling.constraint.LessonView;
 import com.paiban.scheduling.domain.ConstraintType;
 import com.paiban.scheduling.solver.ConstraintEntryMatcher;
+import com.paiban.scheduling.solver.ConstraintParams;
 import com.paiban.scheduling.solver.ConstraintSettings;
 import com.paiban.scheduling.solver.ConstraintSettings.Control;
 import com.paiban.substitution.plan.PlanSnapshot.DaySchedule;
@@ -418,17 +419,18 @@ public final class SwapPlanner {
         int beforePenalty = 0;
         int afterPenalty = 0;
         for (LocalDate date : dates) {
+            var dayContext = search.snapshot.contextForDay(date.getDayOfWeek().getValue());
             List<LessonView> beforeViews = views(before.get(date));
             List<LessonView> afterViews = views(after.get(date));
             List<ConstraintViolation> beforeViolations =
-                    ConstraintChecker.checkHardFast(search.snapshot.context(), beforeViews);
+                    ConstraintChecker.checkHardFast(dayContext, beforeViews);
             List<ConstraintViolation> afterViolations =
-                    ConstraintChecker.checkHardFast(search.snapshot.context(), afterViews);
+                    ConstraintChecker.checkHardFast(dayContext, afterViews);
             if (introducesViolation(beforeViolations, afterViolations)) {
                 return null;
             }
-            beforePenalty += ConstraintChecker.softPenalty(search.snapshot.context(), beforeViews);
-            afterPenalty += ConstraintChecker.softPenalty(search.snapshot.context(), afterViews);
+            beforePenalty += ConstraintChecker.softPenalty(dayContext, beforeViews);
+            afterPenalty += ConstraintChecker.softPenalty(dayContext, afterViews);
         }
         return afterPenalty - beforePenalty;
     }
@@ -509,6 +511,23 @@ public final class SwapPlanner {
             reasons.add(new PlanDiagnosis("COURSE_UNAVAILABLE",
                     "该课程在 " + label + " 禁排", lesson.entryId(), target.id()));
             return false;
+        }
+        if (!settings.requirements(ConstraintType.COURSE_FIXED_SLOT).isEmpty()) {
+            Control fixedConflict = settings.match(ConstraintType.COURSE_FIXED_SLOT, entry -> {
+                Long requiredCourseId = ConstraintParams.courseId(entry);
+                return requiredCourseId != null
+                        && requiredCourseId != lesson.courseId()
+                        && snapshot.offersCourse(lesson.classId(), requiredCourseId)
+                        && ConstraintEntryMatcher.courseSlot(
+                                entry, requiredCourseId, lesson.classId(), gradeId,
+                                target.dayOfWeek(), target.periodNo());
+            });
+            if (fixedConflict != null && fixedConflict.hard()) {
+                reasons.add(new PlanDiagnosis(ConstraintType.COURSE_FIXED_SLOT.name(),
+                        "该班在 " + label + " 设有课程固排，不能调入当前课程",
+                        lesson.entryId(), target.id()));
+                return false;
+            }
         }
         // Same-course-per-day is not a safe edge rejection: another same-day lesson of
         // that course can itself be moved out by a later extension of the cycle. The

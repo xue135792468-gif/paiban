@@ -92,6 +92,18 @@ export function computeTargetPeriodStates(
     const nonClassConflicts = (targetState?.conflicts ?? []).filter(
       (conflict) => conflict.type !== 'CLASS_CONFLICT',
     )
+    const fixedSlotConflict = nonClassConflicts.find(
+      (conflict) => conflict.type === 'COURSE_FIXED_SLOT',
+    )
+    if (fixedSlotConflict) {
+      states[period.id] = {
+        status: 'blocked',
+        disabled: true,
+        label: '课程固排',
+        tooltip: fixedSlotConflict.message,
+      }
+      continue
+    }
     const unavailableConflict = nonClassConflicts.find(
       (conflict) => conflict.type === 'CLASS_UNAVAILABLE' || conflict.type === 'TEACHER_UNAVAILABLE',
     )

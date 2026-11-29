@@ -19,6 +19,7 @@ import com.paiban.scheduling.domain.DraftLesson;
 import com.paiban.scheduling.domain.DraftLessonRepository;
 import com.paiban.scheduling.domain.TimetableDraft;
 import com.paiban.scheduling.domain.TimetableDraftRepository;
+import com.paiban.scheduling.solver.CourseFixedSlotResolver.ClassCourse;
 import com.paiban.scheduling.web.ConstraintDtos.ConstraintConfigRequest;
 import com.paiban.scheduling.web.ConstraintDtos.ConstraintEntryRequest;
 import com.paiban.scheduling.web.ConstraintDtos.ImpactConflictDto;
@@ -79,6 +80,7 @@ public class RuleImpactService {
     /** Course types whose one entry may name no course, meaning every course. */
     private static final Set<ConstraintType> COURSE_TARGETS = EnumSet.of(
             ConstraintType.COURSE_UNAVAILABLE,
+            ConstraintType.COURSE_FIXED_SLOT,
             ConstraintType.COURSE_MAX_PER_DAY,
             ConstraintType.SAME_COURSE_ONCE_PER_DAY,
             ConstraintType.COURSE_SPREAD,
@@ -86,7 +88,7 @@ public class RuleImpactService {
             ConstraintType.CONSECUTIVE_LESSONS,
             ConstraintType.MAIN_SUBJECT_MORNING);
 
-    private enum Mode { ALL, CLASS, TEACHER, COURSE }
+    private enum Mode { ALL, CLASS, TEACHER, COURSE, FIXED_SLOT }
 
     /** What one requirement entry matches; an empty slot set means "every slot". */
     private record EntryScope(Mode mode, Set<Long> ids, Set<Long> scopedClassIds, Set<String> slots) {
@@ -101,6 +103,7 @@ public class RuleImpactService {
                 case TEACHER -> ids.contains(lesson.getTeacherId());
                 case COURSE -> (ids.isEmpty() || ids.contains(lesson.getCourseId()))
                         && (scopedClassIds == null || scopedClassIds.contains(lesson.getAdminClassId()));
+                case FIXED_SLOT -> scopedClassIds != null && scopedClassIds.contains(lesson.getAdminClassId());
             };
         }
     }
@@ -205,11 +208,14 @@ public class RuleImpactService {
         }
 
         List<ImpactConflictDto> conflicts = List.of();
+        boolean hasFixedSlotRule = rules.stream()
+                .anyMatch(rule -> ConstraintType.COURSE_FIXED_SLOT.name().equals(rule.type()));
         if (!errors.isEmpty()) {
             warnings.add("规则配置有错误，未计算冲突");
-        } else if (!affected.isEmpty()) {
+        } else if (!affected.isEmpty() || hasFixedSlotRule) {
             conflicts = conflictsOf(preview.settings(), lessons, periodRows, classRows,
-                    teacherRows, courseRows, affected, periodById, warnings);
+                    teacherRows, courseRows, activeAssignments, affected,
+                    hasFixedSlotRule ? scope : null, warnings);
         }
         return new RuleImpactDto(
                 objectDtos(scope.classes(), classNames),
@@ -289,6 +295,7 @@ public class RuleImpactService {
         }
         if (COURSE_TARGETS.contains(type)) {
             if (courseId == null && (type == ConstraintType.COURSE_UNAVAILABLE
+                    || type == ConstraintType.COURSE_FIXED_SLOT
                     || type == ConstraintType.CONSECUTIVE_LESSONS
                     || type == ConstraintType.MAIN_SUBJECT_MORNING)) {
                 return null;
@@ -320,6 +327,11 @@ public class RuleImpactService {
                     classes.add(assignment.getAdminClassId());
                     teachers.add(assignment.getTeacherId());
                 }
+            }
+            if (type == ConstraintType.COURSE_FIXED_SLOT) {
+                return new EntryImpact(
+                        new EntryScope(Mode.FIXED_SLOT, targetCourses, Set.copyOf(classes), slots),
+                        classes, teachers);
             }
             return new EntryImpact(
                     new EntryScope(Mode.COURSE, targetCourses, scopedClassIds, slots),
@@ -406,8 +418,9 @@ public class RuleImpactService {
             List<AdminClass> classRows,
             List<Teacher> teacherRows,
             List<Course> courseRows,
+            List<Assignment> activeAssignments,
             Set<Long> affectedLessonIds,
-            Map<Long, Period> periodById,
+            Scope fixedSlotScope,
             List<String> warnings) {
         Map<Long, ConstraintContext.PeriodView> periodMap = new HashMap<>();
         periodRows.forEach(period -> periodMap.put(period.getId(),
@@ -425,8 +438,20 @@ public class RuleImpactService {
         classRows.forEach(item -> classMap.put(item.getId(), new ConstraintContext.ClassView(
                 item.getId(), item.getName(), item.getStudentCount(), item.getHeadTeacherId(),
                 item.getGradeId())));
+        Set<ClassCourse> offered = new LinkedHashSet<>();
+        for (Assignment assignment : activeAssignments) {
+            if (assignment.getAdminClassId() != null && assignment.getCourseId() != null
+                    && assignment.getWeeklyLessons() > 0) {
+                offered.add(new ClassCourse(assignment.getAdminClassId(), assignment.getCourseId()));
+            }
+        }
+        lessons.forEach(lesson -> {
+            if (lesson.getAdminClassId() != null && lesson.getCourseId() != null) {
+                offered.add(new ClassCourse(lesson.getAdminClassId(), lesson.getCourseId()));
+            }
+        });
         ConstraintContext context = new ConstraintContext(
-                periodMap, courseMap, teacherMap, classMap, settings);
+                periodMap, courseMap, teacherMap, classMap, settings, Set.copyOf(offered), null);
         List<LessonView> views = lessons.stream()
                 .map(lesson -> new LessonView(
                         lesson.getId(), lesson.getAdminClassId(), lesson.getCourseId(),
@@ -434,8 +459,24 @@ public class RuleImpactService {
                         lesson.getStudentCount()))
                 .toList();
 
-        FutureTask<List<ConstraintViolation>> task =
-                new FutureTask<>(() -> ConstraintChecker.check(context, views, affectedLessonIds));
+        FutureTask<List<ConstraintViolation>> task = new FutureTask<>(() -> {
+            Map<String, ConstraintViolation> combined = new LinkedHashMap<>();
+            if (!affectedLessonIds.isEmpty()) {
+                for (ConstraintViolation v : ConstraintChecker.check(context, views, affectedLessonIds)) {
+                    combined.putIfAbsent(v.key(), v);
+                }
+            }
+            if (fixedSlotScope != null) {
+                Set<Long> scopedClasses = Set.copyOf(fixedSlotScope.classes());
+                Set<String> scopedSlots = fixedSlotScope.slots();
+                for (ConstraintViolation v : ConstraintChecker.checkCourseFixedSlots(context, views)) {
+                    if (matchesFixedSlotScope(v.key(), scopedClasses, scopedSlots)) {
+                        combined.putIfAbsent(v.key(), v);
+                    }
+                }
+            }
+            return List.copyOf(combined.values());
+        });
         Thread worker = new Thread(task, "rule-impact-check");
         worker.setDaemon(true);
         worker.start();
@@ -460,6 +501,24 @@ public class RuleImpactService {
                 .map(violation -> new ImpactConflictDto(
                         violation.lessonId(), violation.code(), violation.message()))
                 .toList();
+    }
+
+    private static boolean matchesFixedSlotScope(
+            String key, Set<Long> scopedClasses, Set<String> scopedSlots) {
+        if (key == null || !key.startsWith("COURSE_FIXED_SLOT|")) {
+            return false;
+        }
+        String[] parts = key.substring("COURSE_FIXED_SLOT|".length()).split("-");
+        if (parts.length != 4) {
+            return false;
+        }
+        Long classId = asLong(parts[0]);
+        if (classId == null || !scopedClasses.contains(classId)) {
+            return false;
+        }
+        return scopedSlots.isEmpty()
+                || scopedSlots.contains(parts[2] + "-" + parts[3])
+                || scopedSlots.contains(parts[2] + "-*");
     }
 
     // ----------------------------------------------------------------- helpers

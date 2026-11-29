@@ -1,7 +1,9 @@
 package com.paiban.scheduling.constraint;
 
 import com.paiban.scheduling.solver.ConstraintSettings;
+import com.paiban.scheduling.solver.CourseFixedSlotResolver.ClassCourse;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * Immutable reference data for one validation run: periods, courses, teachers,
@@ -13,7 +15,17 @@ public record ConstraintContext(Map<Long, PeriodView> periods,
                                 Map<Long, CourseView> courses,
                                 Map<Long, TeacherView> teachers,
                                 Map<Long, ClassView> classes,
-                                ConstraintSettings settings) {
+                                ConstraintSettings settings,
+                                Set<ClassCourse> offeredCourses,
+                                Integer singleDayOfWeek) {
+
+    public ConstraintContext(Map<Long, PeriodView> periods,
+                             Map<Long, CourseView> courses,
+                             Map<Long, TeacherView> teachers,
+                             Map<Long, ClassView> classes,
+                             ConstraintSettings settings) {
+        this(periods, courses, teachers, classes, settings, null, null);
+    }
 
     public record PeriodView(long id, int dayOfWeek, int periodNo) {}
 

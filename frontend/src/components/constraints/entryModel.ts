@@ -51,6 +51,7 @@ export const SLOT_SET_TYPES = [
   'TEACHER_UNAVAILABLE',
   'TEACHER_PREFERRED_SLOT',
   'COURSE_UNAVAILABLE',
+  'COURSE_FIXED_SLOT',
 ]
 
 export function isSlotSetType(row: { code: string; slotGrouped?: boolean }): boolean {
