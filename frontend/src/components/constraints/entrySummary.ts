@@ -8,6 +8,9 @@ export interface SummaryContext {
   courseNames: Map<number, string>
   classNames?: Map<number, string>
   gradeNames?: Map<number, string>
+  teacherGroupNames?: Map<number, string>
+  courseGroupNames?: Map<number, string>
+  timeGroupNames?: Map<number, string>
 }
 
 /** `周一第1节` — the compact form used inside a preference slot set. */
@@ -72,11 +75,29 @@ export function formatEntrySummary(
     if (!hasValue(value) && hasCourseParam && (param.name === 'gradeId' || param.name === 'classId')) {
       return
     }
-    const text = hasValue(value)
-      ? paramText(param, value, ctx)
-      : !param.required
-        ? allTargetLabel(param)
-        : missingText(param)
+    if (param.name === 'activityLabel') {
+      if (hasValue(value) && String(value).trim() !== '') {
+        parts.push(`活动：${String(value).trim()}`)
+      }
+      return
+    }
+    if (param.name === 'periodNo' && !hasValue(value) && hasValue(values.timeGroupId)) {
+      return
+    }
+    let text: string
+    if (param.name === 'teacherId' && !hasValue(value) && hasValue(values.teacherGroupId)) {
+      text = ctx.teacherGroupNames?.get(Number(values.teacherGroupId)) ?? `教师组#${values.teacherGroupId}`
+    } else if (param.name === 'courseId' && !hasValue(value) && hasValue(values.courseGroupId)) {
+      text = ctx.courseGroupNames?.get(Number(values.courseGroupId)) ?? `课程组#${values.courseGroupId}`
+    } else if (param.name === 'dayOfWeek' && !hasValue(value) && hasValue(values.timeGroupId)) {
+      text = ctx.timeGroupNames?.get(Number(values.timeGroupId)) ?? `时间组#${values.timeGroupId}`
+    } else {
+      text = hasValue(value)
+        ? paramText(param, value, ctx)
+        : !param.required
+          ? allTargetLabel(param)
+          : missingText(param)
+    }
     // 星期 and 第几节 read as one phrase: `周三 第2节`.
     const previous = params[index - 1]
     if (param.type === 'PERIOD' && previous?.type === 'DAY' && parts.length > 0) {

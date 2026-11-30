@@ -1,6 +1,7 @@
 import { computed, ref, type Ref } from 'vue'
 import { http } from '@/api/http'
 import { serverMessage } from '@/api/errors'
+import { createRuleGroup, type RuleGroup, type RuleGroupType } from '@/api/ruleGroups'
 
 export interface AiOption {
   id: number
@@ -21,6 +22,28 @@ export interface ProposalEntry {
   weight?: number | null
 }
 
+export type ProposalDiagnosticCategory =
+  | 'MISSING_DATA'
+  | 'MISSING_DEFINITION_OR_AMBIGUOUS'
+  | 'OUT_OF_CAPABILITY'
+  | 'CONFLICT_WITH_SCHEDULE_OR_RULES'
+
+export type ProposalActionKind =
+  | 'CONVERT_TO_FIXED_ACTIVITY'
+  | 'KEEP_GUIDANCE'
+  | 'CREATE_RULE_GROUP'
+  | 'FILL_MISSING_FIELDS'
+  | 'PICK_CANDIDATE'
+
+export interface ProposalAction {
+  kind: ProposalActionKind | string
+  label: string
+  groupType: 'TEACHER' | 'COURSE' | string | null
+  suggestedName: string | null
+  missingFields: string[]
+  payload: Record<string, unknown>
+}
+
 export interface ConstraintProposal {
   proposalId: string
   sourceText: string
@@ -35,6 +58,11 @@ export interface ConstraintProposal {
   params: Record<string, unknown>
   entries: ProposalEntry[]
   candidates: ProposalCandidate[]
+  diagnosticCategory?: ProposalDiagnosticCategory | null
+  blockerDetail?: string | null
+  alternativeSuggestion?: string | null
+  equivalenceNote?: string | null
+  actions?: ProposalAction[]
 }
 
 export interface GenerationRun {
@@ -98,10 +126,31 @@ export interface ResolveOverrides {
   teacherId?: number
   courseId?: number
   classId?: number
+  teacherGroupId?: number
+  courseGroupId?: number
+  timeGroupId?: number
+  gradeId?: number
+  targetType?: string
+  activityLabel?: string
+  exceptClassIds?: number[]
   strength?: 'HARD' | 'SOFT' | 'INHERIT'
   days?: number[]
   periods?: number[]
   values?: Record<string, unknown>
+}
+
+export interface CreateRuleGroupPayload {
+  proposalId: string
+  groupType: 'TEACHER' | 'COURSE'
+  name: string
+  memberIds: number[]
+}
+
+export interface CreateRuleGroupOutcome {
+  ok: boolean
+  error?: string
+  group?: RuleGroup
+  proposal?: ConstraintProposal | null
 }
 
 export interface AiAvailability {
@@ -132,6 +181,7 @@ function clientRunId(): string {
 export function useConstraintAi(options: {
   semesterId: Ref<number | null>
   canReadAll?: () => boolean
+  refreshRuleGroups?: (type: RuleGroupType) => Promise<void> | void
 }) {
   const availability = ref<AiAvailability>({
     available: false,
@@ -307,6 +357,7 @@ export function useConstraintAi(options: {
     if (!current) {
       return null
     }
+    error.value = null
     try {
       const { data } = await http.post<ConstraintProposal>(
         `/constraint-proposals/${current.id}/resolve`,
@@ -320,6 +371,49 @@ export function useConstraintAi(options: {
     } catch (e: any) {
       error.value = serverMessage(e, '补齐建议失败')
       return null
+    }
+  }
+
+  /**
+   * Inline RuleGroup creation from an unresolved proposal card: persists the group,
+   * refreshes the rule page's group cache, then re-validates via /resolve without
+   * calling the LLM again.
+   */
+  async function createAndResolveRuleGroup(
+    payload: CreateRuleGroupPayload,
+  ): Promise<CreateRuleGroupOutcome> {
+    const trimmed = payload.name.trim()
+    if (!trimmed) {
+      return { ok: false, error: '请填写分组名称' }
+    }
+    const uniqueIds = Array.from(new Set(payload.memberIds))
+    if (uniqueIds.length === 0) {
+      return {
+        ok: false,
+        error: `请至少勾选 1 个${payload.groupType === 'TEACHER' ? '教师' : '课程'}成员`,
+      }
+    }
+    error.value = null
+    try {
+      const created = await createRuleGroup({
+        type: payload.groupType,
+        name: trimmed,
+        members: uniqueIds.map((id) => (
+          payload.groupType === 'TEACHER' ? { teacherId: id } : { courseId: id }
+        )),
+      })
+      await options.refreshRuleGroups?.(payload.groupType)
+      const overrides: ResolveOverrides = payload.groupType === 'TEACHER'
+        ? { teacherGroupId: created.id }
+        : { courseGroupId: created.id }
+      const updated = await resolveProposal(payload.proposalId, overrides)
+      if (!updated) {
+        return { ok: false, error: error.value ?? '分组已创建，但重验建议失败', group: created }
+      }
+      return { ok: true, group: created, proposal: updated }
+    } catch (e: unknown) {
+      const message = serverMessage(e, '创建规则分组失败')
+      return { ok: false, error: message }
     }
   }
 
@@ -406,6 +500,7 @@ export function useConstraintAi(options: {
     toggleSelected,
     clearSelection,
     resolveProposal,
+    createAndResolveRuleGroup,
     selectedIds,
     loadAudits,
     audits,

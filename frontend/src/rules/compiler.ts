@@ -1123,6 +1123,7 @@ function sentenceEntries(sentence: RuleSentence, options: MergeOptions): SaveEnt
   const hard = spec.hardOnly || sentence.strength === 'HARD'
   if (spec.periods === 'REQUIRED') {
     if (sentence.timeGroupId !== null) {
+      const exceptionSentence = sentence.exceptionClassIds.length > 0
       // A time group replaces the day × period grid: one row carries the group id.
       return sentenceClasses(sentence, options.classIds).map((classId) => {
         const params = objectParams(sentence)
@@ -1130,8 +1131,11 @@ function sentenceEntries(sentence: RuleSentence, options: MergeOptions): SaveEnt
           params.classId = classId
         }
         params.timeGroupId = sentence.timeGroupId
+        const key = exceptionSentence && classId !== null
+          ? `${classId}:${SINGLE_ENTRY_KEY}`
+          : SINGLE_ENTRY_KEY
         return {
-          id: sentence.entryIds[SINGLE_ENTRY_KEY] ?? null,
+          id: sentence.entryIds[key] ?? sentence.entryIds[SINGLE_ENTRY_KEY] ?? null,
           params,
           enabled: sentence.enabled,
           hard,
@@ -1370,7 +1374,7 @@ function slotSentence(
     return null
   }
   const exception = exceptionScope(
-    spec, objects, slotsByObject, sortedDays, sortedPeriods, options,
+    spec, objects, slotsByObject, sortedDays, sortedPeriods, options, timeGroupId !== null,
   )
   if (exception === 'INVALID') {
     return null
@@ -1406,13 +1410,16 @@ function slotSentence(
     if (entry.id === null) {
       return
     }
+    const object = objectValue(spec, entry.params ?? {})
     if (timeGroupId !== null) {
-      entryIds[SINGLE_ENTRY_KEY] = entry.id
+      const key = exceptionSentence && object !== null
+        ? `${object}:${SINGLE_ENTRY_KEY}`
+        : SINGLE_ENTRY_KEY
+      entryIds[key] = entry.id
       return
     }
     const day = toInteger(entry.params?.dayOfWeek)
     const periodNo = toInteger(entry.params?.periodNo)
-    const object = objectValue(spec, entry.params ?? {})
     if (day === null || periodNo === null) {
       return
     }
@@ -1576,6 +1583,7 @@ function exceptionScope(
   days: number[],
   periods: number[],
   options: MergeOptions,
+  hasTimeGroup = false,
 ): number[] | null | 'INVALID' {
   const allClasses = options.classIds ?? []
   if (spec.type !== CLASS_UNAVAILABLE || spec.target !== 'CLASS' || allClasses.length === 0) {
@@ -1589,6 +1597,9 @@ function exceptionScope(
   const remaining = allClasses.filter((id) => !presented.includes(id))
   if (remaining.length === 0) {
     return null
+  }
+  if (hasTimeGroup) {
+    return remaining
   }
   const signatures = new Set(
     Array.from(slotsByObject.values())

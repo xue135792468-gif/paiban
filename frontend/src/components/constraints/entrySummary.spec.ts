@@ -133,6 +133,35 @@ describe('条目摘要：十二类各一句话', () => {
     expect(formatEntrySummary(TEACHER_PARAMS, { dayOfWeek: 3 }, ctx)).toBe('未选教师 · 周三 未选节次')
     expect(formatEntrySummary(COURSE_REQUIRED_PARAMS, { courseId: 99 }, ctx)).toBe('课程#99')
   })
+
+  it('支持教师组、课程组、时间组与可选活动名称摘要', () => {
+    const groupCtx = {
+      ...ctx,
+      teacherGroupNames: new Map([[10, '行政']]),
+      courseGroupNames: new Map([[21, '音体美']]),
+      timeGroupNames: new Map([[3, '上午']]),
+    }
+    expect(formatEntrySummary(TEACHER_PARAMS, { teacherGroupId: 10, dayOfWeek: 5, periodNo: 1 }, groupCtx)).toBe(
+      '行政 · 周五 第1节',
+    )
+    expect(formatEntrySummary(TEACHER_PARAMS, { teacherGroupId: 10, timeGroupId: 3 }, groupCtx)).toBe(
+      '行政 · 上午',
+    )
+    expect(formatEntrySummary(COURSE_REQUIRED_PARAMS, { courseGroupId: 21 }, groupCtx)).toBe('音体美')
+
+    const classUnavailableParams: ParamDef[] = [
+      { name: 'classId', label: '行政班（留空表示全校）', type: 'ID', required: false },
+      { name: 'dayOfWeek', label: '星期', type: 'DAY', required: true },
+      { name: 'periodNo', label: '第几节', type: 'PERIOD', required: true },
+      { name: 'activityLabel', label: '活动名称（可选）', type: 'TEXT', required: false },
+    ]
+    expect(
+      formatEntrySummary(classUnavailableParams, { dayOfWeek: 5, periodNo: 7, activityLabel: '全体教师会议' }, groupCtx),
+    ).toBe('全校 · 周五 第7节 · 活动：全体教师会议')
+    expect(
+      formatEntrySummary(classUnavailableParams, { dayOfWeek: 5, periodNo: 7 }, groupCtx),
+    ).toBe('全校 · 周五 第7节')
+  })
 })
 
 describe('偏好时段：一条卡片多个时段按「或」', () => {

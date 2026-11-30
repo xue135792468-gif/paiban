@@ -245,4 +245,179 @@ describe('useConstraintAi', () => {
     expect(ai.detail.value?.rawResponse).toBe('{"proposals":[]}')
     expect(ai.text.value).toBe('王老师周三下午不排课')
   })
+
+  it('原地补齐与双路径转换只调 /resolve，保留同批其余建议和勾选状态', async () => {
+    const p1 = {
+      proposalId: 'p1',
+      sourceText: '每周一第7节固定为班会课',
+      type: 'COURSE_FIXED_SLOT',
+      typeName: '课程固排',
+      strength: 'HARD' as const,
+      effectiveHard: true,
+      effectiveWeight: null,
+      status: 'NEEDS_INPUT' as const,
+      explanation: '将每周一第7节固定为班会课',
+      reason: '任课表未开设班会',
+      params: {},
+      entries: [],
+      candidates: [],
+      diagnosticCategory: 'MISSING_DATA' as const,
+    }
+    const p2 = {
+      proposalId: 'p2',
+      sourceText: '音体美尽量排下午',
+      type: 'COURSE_UNAVAILABLE',
+      typeName: '课程禁排时段',
+      strength: 'SOFT' as const,
+      effectiveHard: false,
+      effectiveWeight: 100,
+      status: 'READY' as const,
+      explanation: '音体美上午尽量禁排',
+      reason: '',
+      params: {},
+      entries: [{ params: { courseGroupId: 2, timeGroupId: 3 } }],
+      candidates: [],
+    }
+    const resolvedP1 = {
+      ...p1,
+      type: 'CLASS_UNAVAILABLE',
+      typeName: '每周不上课时段',
+      status: 'READY' as const,
+      diagnosticCategory: null,
+      reason: '',
+      entries: [{ params: { dayOfWeek: 1, periodNo: 7, activityLabel: '班会' } }],
+    }
+    httpMock.post.mockResolvedValueOnce({ data: resolvedP1 })
+
+    const ai = useConstraintAi({ semesterId: ref(1) })
+    ai.run.value = run({ proposals: [p1, p2] })
+    ai.toggleSelected('p2', true)
+
+    const updated = await ai.resolveProposal('p1', {
+      targetType: 'CLASS_UNAVAILABLE',
+      activityLabel: '班会',
+      days: [1],
+      periods: [7],
+    })
+
+    expect(updated?.status).toBe('READY')
+    expect(httpMock.post).toHaveBeenCalledTimes(1)
+    expect(httpMock.post).toHaveBeenCalledWith('/constraint-proposals/7/resolve', {
+      proposalId: 'p1',
+      targetType: 'CLASS_UNAVAILABLE',
+      activityLabel: '班会',
+      days: [1],
+      periods: [7],
+    })
+    expect(ai.proposals.value[0].type).toBe('CLASS_UNAVAILABLE')
+    expect(ai.proposals.value[1]).toEqual(p2)
+    expect(ai.selectedIds.value).toEqual(['p2'])
+  })
+
+  it('原地创建规则分组先写库并刷新缓存，再调用 /resolve 变绿且不重复调大模型', async () => {
+    const refreshRuleGroups = vi.fn().mockResolvedValue(undefined)
+    const p1 = {
+      proposalId: 'p1',
+      sourceText: '所有行政周五上午不安排上课',
+      type: 'TEACHER_UNAVAILABLE',
+      typeName: '教师禁排时段',
+      strength: 'HARD' as const,
+      effectiveHard: true,
+      effectiveWeight: null,
+      status: 'NEEDS_INPUT' as const,
+      explanation: '所有行政周五上午不排课',
+      reason: '未找到名为「行政」的教师规则分组',
+      params: {},
+      entries: [],
+      candidates: [],
+      diagnosticCategory: 'MISSING_DEFINITION_OR_AMBIGUOUS' as const,
+    }
+    const createdGroup = {
+      id: 42,
+      type: 'TEACHER',
+      name: '行政',
+      semesterId: null,
+      members: [
+        { id: 1, kind: 'TEACHER', objectId: 101, name: '王明', dayOfWeek: null, periodNo: null },
+        { id: 2, kind: 'TEACHER', objectId: 102, name: '李华', dayOfWeek: null, periodNo: null },
+      ],
+    }
+    const resolvedP1 = {
+      ...p1,
+      status: 'READY' as const,
+      diagnosticCategory: null,
+      reason: '',
+      entries: [{ params: { teacherGroupId: 42, dayOfWeek: 5, periodNo: 1 } }],
+    }
+
+    httpMock.post.mockImplementation((url: string) => {
+      if (url === '/rule-groups') {
+        return Promise.resolve({ data: createdGroup })
+      }
+      if (url === '/constraint-proposals/7/resolve') {
+        return Promise.resolve({ data: resolvedP1 })
+      }
+      return Promise.reject(new Error(`unexpected url ${url}`))
+    })
+
+    const ai = useConstraintAi({ semesterId: ref(1), refreshRuleGroups })
+    ai.run.value = run({ proposals: [p1] })
+
+    const outcome = await ai.createAndResolveRuleGroup({
+      proposalId: 'p1',
+      groupType: 'TEACHER',
+      name: ' 行政 ',
+      memberIds: [101, 102],
+    })
+
+    expect(outcome.ok).toBe(true)
+    expect(httpMock.post).toHaveBeenNthCalledWith(1, '/rule-groups', {
+      type: 'TEACHER',
+      name: '行政',
+      members: [{ teacherId: 101 }, { teacherId: 102 }],
+    })
+    expect(refreshRuleGroups).toHaveBeenCalledWith('TEACHER')
+    expect(httpMock.post).toHaveBeenNthCalledWith(2, '/constraint-proposals/7/resolve', {
+      proposalId: 'p1',
+      teacherGroupId: 42,
+    })
+    expect(httpMock.post).not.toHaveBeenCalledWith('/constraint-proposals', expect.anything(), expect.anything())
+    expect(ai.proposals.value[0].status).toBe('READY')
+  })
+
+  it('建组失败时返回错误消息并保持原建议待补齐状态', async () => {
+    const refreshRuleGroups = vi.fn()
+    httpMock.post.mockRejectedValueOnce({ response: { data: { message: '分组名称已存在' } } })
+
+    const ai = useConstraintAi({ semesterId: ref(1), refreshRuleGroups })
+    ai.run.value = run({
+      proposals: [{
+        proposalId: 'p1',
+        sourceText: '所有行政周五上午不安排上课',
+        type: 'TEACHER_UNAVAILABLE',
+        typeName: '教师禁排时段',
+        strength: 'HARD',
+        effectiveHard: true,
+        effectiveWeight: null,
+        status: 'NEEDS_INPUT',
+        explanation: '',
+        reason: '未找到分组',
+        params: {},
+        entries: [],
+        candidates: [],
+      }],
+    })
+
+    const outcome = await ai.createAndResolveRuleGroup({
+      proposalId: 'p1',
+      groupType: 'TEACHER',
+      name: '行政',
+      memberIds: [101],
+    })
+
+    expect(outcome.ok).toBe(false)
+    expect(outcome.error).toContain('分组名称已存在')
+    expect(refreshRuleGroups).not.toHaveBeenCalled()
+    expect(ai.proposals.value[0].status).toBe('NEEDS_INPUT')
+  })
 })

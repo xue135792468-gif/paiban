@@ -5,6 +5,13 @@
     :types="types"
     :teachers="teachers"
     :courses="courses"
+    :classes="classes"
+    :grades="grades"
+    :periods="periods"
+    :teacher-groups="teacherGroups"
+    :course-groups="courseGroups"
+    :time-groups="timeGroups"
+    :refresh-rule-groups="refreshRuleGroups"
     :can-read-all="canReadAll"
     :can-manage="canManage"
     @add="emit('ai-add', $event)"
@@ -46,10 +53,11 @@
 </template>
 
 <script setup lang="ts">
+import type { RuleGroup, RuleGroupType } from '@/api/ruleGroups'
 import ConstraintAiPanel from '@/components/constraints/ConstraintAiPanel.vue'
-import type { TypeDraft } from '@/components/constraints/types'
+import type { OptionItem, TypeDraft } from '@/components/constraints/types'
 import type { ConstraintProposal } from '@/components/constraints/useConstraintAi'
-import type { OptionItem } from '@/components/constraints/types'
+import type { PeriodOption } from '@/rules/compiler'
 
 defineProps<{
   aiAvailable: boolean
@@ -58,6 +66,13 @@ defineProps<{
   types: TypeDraft[]
   teachers: OptionItem[]
   courses: OptionItem[]
+  classes?: OptionItem[]
+  grades?: OptionItem[]
+  periods?: PeriodOption[]
+  teacherGroups?: RuleGroup[]
+  courseGroups?: RuleGroup[]
+  timeGroups?: RuleGroup[]
+  refreshRuleGroups?: (type: RuleGroupType) => Promise<void> | void
   canReadAll: boolean
   canManage: boolean
   aiNotice: string
