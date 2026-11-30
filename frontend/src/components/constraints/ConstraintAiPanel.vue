@@ -85,12 +85,25 @@
           :key="proposal.proposalId"
           :proposal="proposal"
           :types="types"
+          :teachers="teachers"
+          :courses="courses"
+          :classes="classes"
+          :grades="grades"
+          :periods="periods"
+          :teacher-groups="teacherGroups"
+          :course-groups="courseGroups"
           :teacher-names="teacherNames"
           :course-names="courseNames"
+          :class-names="classNames"
+          :grade-names="gradeNames"
+          :teacher-group-names="teacherGroupNames"
+          :course-group-names="courseGroupNames"
+          :time-group-names="timeGroupNames"
+          :create-group="createAndResolveRuleGroup"
           :selected="selectedIds.includes(proposal.proposalId)"
           :editable="canManage"
           @select="(value: boolean) => toggleSelected(proposal.proposalId, value)"
-          @resolve="(overrides: Record<string, unknown>) => onResolve(proposal.proposalId, overrides)"
+          @resolve="(overrides: ResolveOverrides) => onResolve(proposal.proposalId, overrides)"
         />
         <div class="ai-add">
           <el-button
@@ -170,8 +183,10 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { ElAlert, ElButton, ElCard, ElCheckbox, ElCollapse, ElCollapseItem, ElInput, ElTag } from 'element-plus'
+import type { RuleGroup, RuleGroupType } from '@/api/ruleGroups'
+import type { PeriodOption } from '@/rules/compiler'
 import ConstraintProposalCard from './ConstraintProposalCard.vue'
-import { useConstraintAi, type ConstraintProposal } from './useConstraintAi'
+import { useConstraintAi, type ConstraintProposal, type ResolveOverrides } from './useConstraintAi'
 import type { OptionItem, TypeDraft } from './types'
 
 /**
@@ -184,6 +199,13 @@ const props = defineProps<{
   types: TypeDraft[]
   teachers: OptionItem[]
   courses: OptionItem[]
+  classes?: OptionItem[]
+  grades?: OptionItem[]
+  periods?: PeriodOption[]
+  teacherGroups?: RuleGroup[]
+  courseGroups?: RuleGroup[]
+  timeGroups?: RuleGroup[]
+  refreshRuleGroups?: (type: RuleGroupType) => Promise<void> | void
   canReadAll: boolean
   canManage: boolean
 }>()
@@ -212,18 +234,20 @@ const {
   toggleSelected,
   clearSelection,
   resolveProposal,
+  createAndResolveRuleGroup,
   workspaceState,
   restoreState,
 } = useConstraintAi({
   semesterId: computed(() => props.semesterId),
   canReadAll: () => props.canReadAll,
+  refreshRuleGroups: (type) => props.refreshRuleGroups?.(type),
 })
 
 const emit = defineEmits<{
   add: [payload: { runId: number; proposals: ConstraintProposal[] }]
 }>()
 
-async function onResolve(proposalId: string, overrides: Record<string, unknown>) {
+async function onResolve(proposalId: string, overrides: ResolveOverrides) {
   await resolveProposal(proposalId, overrides)
 }
 
@@ -269,6 +293,21 @@ const teacherNames = computed(
 )
 const courseNames = computed(
   () => new Map(props.courses.map((course) => [course.id, course.name])),
+)
+const classNames = computed(
+  () => new Map((props.classes ?? []).map((item) => [item.id, item.name])),
+)
+const gradeNames = computed(
+  () => new Map((props.grades ?? []).map((item) => [item.id, item.name])),
+)
+const teacherGroupNames = computed(
+  () => new Map((props.teacherGroups ?? []).map((item) => [item.id, item.name])),
+)
+const courseGroupNames = computed(
+  () => new Map((props.courseGroups ?? []).map((item) => [item.id, item.name])),
+)
+const timeGroupNames = computed(
+  () => new Map((props.timeGroups ?? []).map((item) => [item.id, item.name])),
 )
 
 interface RunNotice {

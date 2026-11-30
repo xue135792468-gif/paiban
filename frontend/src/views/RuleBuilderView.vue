@@ -42,6 +42,13 @@
         :types="aiTypes"
         :teachers="teachers"
         :courses="courses"
+        :classes="classes"
+        :grades="grades"
+        :periods="periods"
+        :teacher-groups="teacherGroups.groups.value"
+        :course-groups="courseGroups.groups.value"
+        :time-groups="timeGroups.groups.value"
+        :refresh-rule-groups="refreshRuleGroups"
         :can-read-all="canReadAll"
         :can-manage="canManage"
         :ai-notice="aiNotice"
@@ -150,6 +157,7 @@ import RuleSaveBar from '@/components/rules/RuleSaveBar.vue'
 import RuleToolbar from '@/components/rules/RuleToolbar.vue'
 import RuleUnusablePanel from '@/components/rules/RuleUnusablePanel.vue'
 import { useUnsavedGuard } from '@/components/rules/useUnsavedGuard'
+import type { RuleGroupType } from '@/api/ruleGroups'
 import type { ConstraintConfigDto } from '@/components/constraints/types'
 import {
   applyCardInputs,
@@ -335,6 +343,16 @@ async function onGroupsChanged(payload: { deletedRules: number }) {
   await timeGroups.load()
   if (payload.deletedRules > 0) {
     await loadState()
+  }
+}
+
+async function refreshRuleGroups(type: RuleGroupType) {
+  if (type === 'TEACHER') {
+    await teacherGroups.load()
+  } else if (type === 'COURSE') {
+    await courseGroups.load()
+  } else {
+    await timeGroups.load()
   }
 }
 

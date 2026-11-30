@@ -125,6 +125,30 @@ function classGroups(
   }]
 }
 
+function entryGroupIdentity(type: RuleType, params: Record<string, unknown>): string {
+  const field = objectFieldOf(type)
+  if (field === 'teacherId') {
+    const groupId = toInteger(params.teacherGroupId)
+    if (groupId !== null) return `tg:${groupId}`
+    const teacherId = toInteger(params.teacherId)
+    return teacherId === null ? 'none' : `t:${teacherId}`
+  }
+  if (field === 'courseId') {
+    const groupId = toInteger(params.courseGroupId)
+    const courseId = toInteger(params.courseId)
+    const base = groupId !== null ? `cg:${groupId}` : courseId !== null ? `c:${courseId}` : 'none'
+    if (!RULE_SPECS[type].allowCourseScope) {
+      return base
+    }
+    const classId = toInteger(params.classId)
+    const gradeId = toInteger(params.gradeId)
+    const scope = classId !== null ? `:cl:${classId}` : gradeId !== null ? `:g:${gradeId}` : ''
+    return `${base}${scope}`
+  }
+  const value = field ? toInteger(params[field]) : null
+  return value === null ? 'none' : String(value)
+}
+
 function groupsOf(proposal: ConstraintProposal, allClassIds: number[]): EntryGroup[] | ProposalRejection {
   const type = proposal.type as RuleType
   const spec = RULE_SPECS[type]
@@ -138,11 +162,9 @@ function groupsOf(proposal: ConstraintProposal, allClassIds: number[]): EntryGro
     return classGroups(proposal, allClassIds)
   }
   if (spec.periods === 'REQUIRED' || spec.day === 'REQUIRED') {
-    const field = objectFieldOf(type)
     const groups = new Map<string, EntryGroup>()
     for (const entry of proposal.entries) {
-      const value = field ? toInteger(entry.params[field]) : null
-      const identity = value === null ? 'none' : String(value)
+      const identity = entryGroupIdentity(type, entry.params)
       const group = groups.get(identity)
       if (group) {
         group.entries.push(entry)
