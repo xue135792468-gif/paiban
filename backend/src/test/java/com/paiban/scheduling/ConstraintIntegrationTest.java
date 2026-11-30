@@ -35,10 +35,10 @@ class ConstraintIntegrationTest extends ApiIntegrationTest {
     }
 
     @Test
-    void presetCatalogueHasExactlyEighteenConstraintsWithSchemas() {
+    void presetCatalogueHasNineteenConstraintsWithSchemas() {
         as(adminToken()).when().get("/api/constraint-types")
                 .then().statusCode(200)
-                .body("size()", equalTo(18))
+                .body("size()", equalTo(19))
                 // Since ticket 10/04 a threshold declares its scope object first, so the
                 // same form can express a global default and per-object exceptions.
                 .body("find { it.code == 'TEACHER_MAX_PER_DAY' }.params[0].name", equalTo("teacherId"))

@@ -43,7 +43,7 @@ class ConstraintScopedThresholdsCheckerTest {
         assertThat(List.of(ConstraintType.values()).stream()
                 .filter(ConstraintType::isEntryBacked)
                 .toList())
-                .hasSize(15)
+                .hasSize(16)
                 .contains(ConstraintType.TEACHER_MAX_PER_DAY,
                         ConstraintType.CLASS_MAX_PER_DAY,
                         ConstraintType.COURSE_MAX_PER_DAY,

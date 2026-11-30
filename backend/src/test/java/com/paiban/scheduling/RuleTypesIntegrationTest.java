@@ -39,7 +39,7 @@ class RuleTypesIntegrationTest extends ApiIntegrationTest {
     private ConstraintEntryRepository entryRepository;
 
     @Test
-    void theCatalogueReturnsTheEighteenCurrentTypes() {
+    void theCatalogueReturnsTheNineteenCurrentTypes() {
         String token = adminToken();
 
         List<Map<String, Object>> types = as(token)
@@ -48,13 +48,13 @@ class RuleTypesIntegrationTest extends ApiIntegrationTest {
                 .extract().jsonPath().getList("$");
 
         List<String> codes = types.stream().map(row -> String.valueOf(row.get("code"))).toList();
-        assertThat(codes).hasSize(18);
+        assertThat(codes).hasSize(19);
         assertThat(codes).doesNotContain(
                 "ROOM_CONFLICT", "ROOM_CAPACITY_FIT", "COURSE_REQUIRED_ROOM_TYPE",
                 "COURSE_NOT_IN_EVENING", "EVENING_MAX", "TEACHER_MEETING_BLOCKED",
                 "HEAD_TEACHER_FIRST_PERIOD", "SPORT_NOT_FIRST_AFTERNOON");
         assertThat(codes).contains(
-                "TEACHER_CONFLICT", "CLASS_CONFLICT", "CLASS_UNAVAILABLE",
+                "TEACHER_CONFLICT", "CLASS_CONFLICT", "CLASS_UNAVAILABLE", "COURSE_FIXED_SLOT",
                 "TEACHER_UNAVAILABLE", "COURSE_UNAVAILABLE", "COURSE_MAX_PER_DAY",
                 "TEACHER_MAX_PER_DAY", "CLASS_MAX_PER_DAY", "SAME_COURSE_ONCE_PER_DAY",
                 "CONSECUTIVE_LESSONS", "COURSE_SPREAD", "CLASS_GAP_MINIMIZED",

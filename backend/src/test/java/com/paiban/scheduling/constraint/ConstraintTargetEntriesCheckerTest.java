@@ -40,8 +40,9 @@ class ConstraintTargetEntriesCheckerTest {
                 .filter(ConstraintType::isEntryBacked)
                 .toList();
 
-        assertThat(entryBacked).hasSize(15).contains(
+        assertThat(entryBacked).hasSize(16).contains(
                 ConstraintType.CLASS_UNAVAILABLE,
+                ConstraintType.COURSE_FIXED_SLOT,
                 ConstraintType.COURSE_UNAVAILABLE,
                 ConstraintType.TEACHER_UNAVAILABLE,
                 ConstraintType.SAME_COURSE_ONCE_PER_DAY,

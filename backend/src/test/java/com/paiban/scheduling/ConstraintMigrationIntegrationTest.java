@@ -62,9 +62,9 @@ class ConstraintMigrationIntegrationTest extends ApiIntegrationTest {
 
     @Test
     void mappingTableCoverstheWholeCatalogue() {
-        assertThat(ConstraintType.values()).hasSize(18);
-        assertThat(ConstraintType.activeValues()).hasSize(18);
-        assertThat(ConstraintMigrationService.TYPE_ACTIONS).hasSize(18);
+        assertThat(ConstraintType.values()).hasSize(19);
+        assertThat(ConstraintType.activeValues()).hasSize(19);
+        assertThat(ConstraintMigrationService.TYPE_ACTIONS).hasSize(19);
         for (ConstraintType type : ConstraintType.values()) {
             assertThat(ConstraintMigrationService.TYPE_ACTIONS.get(type))
                     .as(type.name())
@@ -95,14 +95,14 @@ class ConstraintMigrationIntegrationTest extends ApiIntegrationTest {
                 .when().get("/api/constraint-migration/preview")
                 .then().statusCode(200).extract().response();
 
-        assertThat(preview.jsonPath().getInt("configCount")).isEqualTo(18);
+        assertThat(preview.jsonPath().getInt("configCount")).isEqualTo(19);
         assertThat(preview.jsonPath().getInt("entryCount")).isEqualTo(1);
-        assertThat(preview.jsonPath().getInt("retained")).isEqualTo(18);
+        assertThat(preview.jsonPath().getInt("retained")).isEqualTo(19);
         assertThat(preview.jsonPath().getInt("converted")).isZero();
         assertThat(preview.jsonPath().getInt("disabled")).isZero();
         assertThat(preview.jsonPath().getInt("review")).isEqualTo(1);
         List<Map<String, Object>> previewRows = preview.jsonPath().getList("rows");
-        assertThat(previewRows).hasSize(19);
+        assertThat(previewRows).hasSize(20);
 
 
         Map<String, Object> retainedRow = row(previewRows, "TEACHER_UNAVAILABLE", 0L);
@@ -122,10 +122,10 @@ class ConstraintMigrationIntegrationTest extends ApiIntegrationTest {
                 .then().statusCode(200).extract().response();
 
         assertThat(run.jsonPath().getString("status")).isEqualTo("DONE");
-        assertThat(run.jsonPath().getInt("retained")).isEqualTo(18);
+        assertThat(run.jsonPath().getInt("retained")).isEqualTo(19);
         assertThat(run.jsonPath().getInt("disabled")).isZero();
         assertThat(run.jsonPath().getInt("review")).isEqualTo(1);
-        assertThat(run.jsonPath().getList("rows")).hasSize(19);
+        assertThat(run.jsonPath().getList("rows")).hasSize(20);
 
         assertThat(run.jsonPath().getBoolean("before.skipped")).isFalse();
         assertThat(run.jsonPath().getInt("before.lessons")).isEqualTo(2);
@@ -136,12 +136,12 @@ class ConstraintMigrationIntegrationTest extends ApiIntegrationTest {
                 .isEqualTo(run.jsonPath().getInt("before.softPenalty"));
         assertThat(run.jsonPath().getString("after.settingsFingerprint"))
                 .isEqualTo(run.jsonPath().getString("before.settingsFingerprint"));
-        assertThat(run.jsonPath().getInt("before.enabledConfigCount")).isEqualTo(18);
-        assertThat(run.jsonPath().getInt("after.enabledConfigCount")).isEqualTo(18);
+        assertThat(run.jsonPath().getInt("before.enabledConfigCount")).isEqualTo(19);
+        assertThat(run.jsonPath().getInt("after.enabledConfigCount")).isEqualTo(19);
 
         // Every old row is still there; only the 7 retired types flipped enabled.
         List<ConstraintConfig> stored = configRepository.findBySemesterId(semesterId);
-        assertThat(stored).hasSize(18);
+        assertThat(stored).hasSize(19);
         assertThat(stored.stream().filter(row -> !row.isEnabled())).isEmpty();
         assertThat(stored.stream().filter(ConstraintConfig::isEnabled)
                 .map(ConstraintConfig::getType))
@@ -160,10 +160,10 @@ class ConstraintMigrationIntegrationTest extends ApiIntegrationTest {
 
         List<ConstraintMigrationMap> mapRows =
                 mapRepository.findBySemesterIdOrderByOldTypeAscOldEntryIdAsc(semesterId);
-        assertThat(mapRows).hasSize(19);
+        assertThat(mapRows).hasSize(20);
         assertThat(mapRows.stream()
                 .map(row -> row.getOldType() + "#" + row.getOldEntryId()).distinct().count())
-                .isEqualTo(19);
+                .isEqualTo(20);
 
         // A later full save from the rule page only carries the current active types; the
         // paused old rows must survive it (ticket 09 deferred this to ticket 11).
@@ -175,7 +175,7 @@ class ConstraintMigrationIntegrationTest extends ApiIntegrationTest {
                 .body(Map.of("configs", activeConfigRequests()))
                 .when().put("/api/constraints")
                 .then().statusCode(200);
-        assertThat(configRepository.findBySemesterId(semesterId)).hasSize(18);
+        assertThat(configRepository.findBySemesterId(semesterId)).hasSize(19);
         assertThat(configRepository.findBySemesterId(semesterId).stream()
                 .filter(row -> !row.isEnabled()).count()).isZero();
     }
@@ -197,7 +197,7 @@ class ConstraintMigrationIntegrationTest extends ApiIntegrationTest {
 
         assertThat(runRepository.count()).isEqualTo(firstRunCount + 1);
         assertThat(mapRepository
-                .findBySemesterIdOrderByOldTypeAscOldEntryIdAsc(semesterId)).hasSize(19);
+                .findBySemesterIdOrderByOldTypeAscOldEntryIdAsc(semesterId)).hasSize(20);
         assertThat(configRepository.findBySemesterId(semesterId).stream()
                 .filter(row -> !row.isEnabled()).count()).isZero();
         assertThat(entryRepository.findById(reviewEntryId).orElseThrow().isEnabled()).isTrue();
@@ -206,7 +206,7 @@ class ConstraintMigrationIntegrationTest extends ApiIntegrationTest {
                 .when().get("/api/constraint-migration/report")
                 .then().statusCode(200).extract().response();
         assertThat(report.jsonPath().getString("status")).isEqualTo("DONE");
-        assertThat(report.jsonPath().getList("rows")).hasSize(19);
+        assertThat(report.jsonPath().getList("rows")).hasSize(20);
         assertThat(report.jsonPath().getInt("review")).isEqualTo(1);
     }
 
