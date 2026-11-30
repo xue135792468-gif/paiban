@@ -48,7 +48,7 @@ async function submitCover(page: Page, date: string, reason: string, substituteN
   )
   await page.getByPlaceholder('如：家中有事，需要请假半天').fill(reason)
   await page.getByRole('button', { name: '提交申请' }).click()
-  await expect(page.getByText('申请已提交，等待教务审批')).toBeVisible()
+  await expect(page.locator('.el-message__content', { hasText: '申请已提交，等待教务审批' }).last()).toBeVisible()
 }
 
 test.describe('代课申请与审批', () => {
