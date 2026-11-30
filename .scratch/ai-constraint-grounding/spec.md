@@ -1,6 +1,6 @@
 # 课程固排、固定活动占位与 AI 约束语义锚定
 
-Status: ready-for-agent
+Status: done
 日期：2026-11-29
 参考：[术语表](../../GLOSSARY.md)、[ADR-0039](../../docs/adr/0039-course-fixed-slot-fixed-activity-and-ai-grounding.md)、[交互原型](prototype-proposal-cards.html)
 

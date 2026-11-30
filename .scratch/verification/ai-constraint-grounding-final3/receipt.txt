@@ -1,0 +1,38 @@
+# Verification run receipt (schema 1).
+# The archived bytes are authoritative; see receipt-SHA256SUMS.txt.
+# A recorded non-zero command exit or source drift is preserved history,
+# not a damaged receipt. Integrity here is not a claim that the gate passed.
+RECEIPT_SCHEMA=1
+RECEIPT_TOOL=scripts/verification_receipts.py
+RUN_ID=ai-constraint-grounding-final3
+MODE=full
+MODE_FLAG=--full
+COMMAND=bash scripts/verify.sh --full
+ROOT=.
+START_UTC=2026-11-30T07:06:10Z
+END_UTC=2026-11-30T07:46:50Z
+HEAD_BEFORE=a273baa8a904bf472e969777c8f8fc2819e87b2c
+HEAD_AFTER=a273baa8a904bf472e969777c8f8fc2819e87b2c
+HEAD_IDENTICAL=1
+SOURCE_SCOPE=backend frontend scripts .githooks
+SOURCE_FILES=1167
+SOURCE_BEFORE=source-before.txt
+SOURCE_AFTER=source-after.txt
+SOURCE_BEFORE_SHA256=30f24c5bf3f7d328a733cb6d4d9728d2b613f882d62230dec2ee8e788bcf0a8a
+SOURCE_AFTER_SHA256=23b8b1abaf2e09910eaca8d645feb9134d6180108e96de3ac0e6f5d908f83c36
+SOURCE_IDENTICAL=1
+SOURCE_DRIFT_FILES=0
+SOURCE_DRIFT_SAMPLE=
+SOURCE_DRIFT_MISSING=0
+SOURCE_DRIFT_UNTRACKED=0
+COMMAND_EXIT_CODE=0
+TOOL_EXIT_CODE=0
+LOG_RAW=.runtime/verification/ai-constraint-grounding-final3/verify.log
+LOG_BYTES=1364646
+LOG_SHA256=47f59ca35d80cfa4b44b5f59e0658ac525596f9bb75415696ac6004282c2e4f7
+LOG_LINES_TOTAL=8024
+LOG_SUMMARY=log-summary.txt
+LOG_SUMMARY_KIND=metadata-only
+ARCHIVE_FILES=5
+CHECKSUM_TABLE=receipt-SHA256SUMS.txt
+NOTES=raw verify.log stays local and is never archived; the archive keeps a metadata-only log digest plus source snapshots; skipped steps (for example real PostgreSQL) are only what scripts/verify.sh printed
