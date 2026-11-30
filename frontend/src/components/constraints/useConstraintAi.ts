@@ -201,6 +201,8 @@ export function useConstraintAi(options: {
   const scopeAll = ref(false)
   /** Proposals the user resolved manually (a homonym choice or a strength edit). */
   const resolved = ref<Record<string, ConstraintProposal>>({})
+  /** Accumulated /resolve overrides per proposalId so multi-round edits do not clobber prior ones. */
+  const resolveHistory = ref<Record<string, ResolveOverrides>>({})
   const selectedIds = ref<string[]>([])
   const audits = ref<SaveAudit[]>([])
 
@@ -262,6 +264,7 @@ export function useConstraintAi(options: {
       )
       run.value = data
       resolved.value = {}
+      resolveHistory.value = {}
       selectedIds.value = []
       await loadHistory()
     } catch (e: any) {
@@ -319,6 +322,7 @@ export function useConstraintAi(options: {
       const { data } = await http.get<GenerationRunDetail>(`/constraint-proposals/${id}`)
       detail.value = data
       run.value = data.run
+      resolveHistory.value = {}
       text.value = data.run.inputText
     } catch (e: any) {
       error.value = serverMessage(e, '加载生成记录失败')
@@ -345,6 +349,44 @@ export function useConstraintAi(options: {
     selectedIds.value = Array.from(current)
   }
 
+  function mergeResolveOverrides(
+    previous: ResolveOverrides,
+    incoming: ResolveOverrides,
+    currentType?: string,
+  ): ResolveOverrides {
+    const merged: ResolveOverrides = { ...previous }
+    const previousTarget = previous.targetType ?? currentType
+    if (incoming.targetType && incoming.targetType !== previousTarget) {
+      delete merged.courseId
+      delete merged.courseGroupId
+    }
+    if (incoming.teacherGroupId !== undefined) delete merged.teacherId
+    if (incoming.teacherId !== undefined) delete merged.teacherGroupId
+    if (incoming.courseGroupId !== undefined) delete merged.courseId
+    if (incoming.courseId !== undefined) delete merged.courseGroupId
+    if (incoming.exceptClassIds !== undefined) {
+      delete merged.classId
+      delete merged.gradeId
+    } else if (incoming.classId !== undefined) {
+      delete merged.gradeId
+      delete merged.exceptClassIds
+    } else if (incoming.gradeId !== undefined) {
+      delete merged.classId
+      delete merged.exceptClassIds
+    }
+    if (incoming.periods !== undefined) {
+      delete merged.timeGroupId
+    } else if (incoming.timeGroupId !== undefined && incoming.days === undefined) {
+      delete merged.days
+      delete merged.periods
+    }
+    Object.assign(merged, incoming)
+    if (previous.values || incoming.values) {
+      merged.values = { ...(previous.values ?? {}), ...(incoming.values ?? {}) }
+    }
+    return merged
+  }
+
   /**
    * Completes/edits one proposal without a model call. The returned suggestion
    * replaces the displayed one so the user can review it before selecting it.
@@ -358,11 +400,15 @@ export function useConstraintAi(options: {
       return null
     }
     error.value = null
+    const currentProposal = proposals.value.find((item) => item.proposalId === proposalId)
+    const previous = resolveHistory.value[proposalId] ?? {}
+    const merged = mergeResolveOverrides(previous, overrides, currentProposal?.type)
     try {
       const { data } = await http.post<ConstraintProposal>(
         `/constraint-proposals/${current.id}/resolve`,
-        { proposalId, ...overrides },
+        { proposalId, ...merged },
       )
+      resolveHistory.value = { ...resolveHistory.value, [proposalId]: merged }
       resolved.value = { ...resolved.value, [proposalId]: data }
       if (data.status !== 'READY' && selectedIds.value.includes(proposalId)) {
         toggleSelected(proposalId, false)
@@ -443,6 +489,7 @@ export function useConstraintAi(options: {
       runId: run.value?.id ?? null,
       selectedProposalIds: [...selectedIds.value],
       resolved: resolved.value,
+      resolveHistory: resolveHistory.value,
     }
   }
 
@@ -452,12 +499,14 @@ export function useConstraintAi(options: {
     runId?: number | null
     selectedProposalIds?: string[]
     resolved?: Record<string, ConstraintProposal>
+    resolveHistory?: Record<string, ResolveOverrides>
   }) {
     selectedIds.value = payload.selectedProposalIds ?? []
     resolved.value = payload.resolved ?? {}
     if (payload.runId) {
       await openRun(payload.runId)
     }
+    resolveHistory.value = payload.resolveHistory ?? {}
     text.value = payload.text ?? ''
   }
 
@@ -469,6 +518,7 @@ export function useConstraintAi(options: {
     error.value = null
     history.value = []
     resolved.value = {}
+    resolveHistory.value = {}
     selectedIds.value = []
     audits.value = []
     void checkAvailability()

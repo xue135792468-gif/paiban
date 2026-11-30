@@ -2,10 +2,14 @@ import { expect as baseExpect, test, type APIRequestContext, type Page } from '@
 import { createServer, type Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import {
+  SUPER_ADMIN,
   apiCall,
   apiLogin,
+  navigateToRules,
+  navigateToTimetable,
   newContext,
   publishDraft,
+  saveRuleBuilder,
   seedSchool,
   solveDraft,
   trackBrowserErrors,
@@ -17,10 +21,13 @@ const expect = baseExpect.configure({ timeout: 15_000 })
 
 /**
  * 票 05（AI 约束语义锚定与建议卡片原地补齐）：
+ * 角色：SUPER_ADMIN（admin）；设备与视口：桌面 1440×900；
+ * 起点：登录后默认落地页（/），经侧边栏与页签可见控件进入规则与课表页面。
  * 1. 「所有行政周五上午不安排上课」→ 卡片内选人建「行政」教师分组 → /resolve 即时变绿 → 加入并统一保存；
  * 2. 「每周一第7节固定为班会课」→ 无课时先点保留提示不落草稿，再一键转固定活动占位 → 保存并发布 → 课表印出「班会」。
  */
 test.describe.serial('排课规则：AI 语义锚定与原地补齐', () => {
+  test.use({ viewport: { width: 1440, height: 900 } })
   const suffix = Math.random().toString(36).slice(2, 8)
   const adminGroupName = `行政${suffix}`
 
@@ -84,8 +91,7 @@ test.describe.serial('排课规则：AI 语义锚定与原地补齐', () => {
   })
 
   async function openAiPanel(page: Page) {
-    await page.goto('/rules')
-    await expect(page.getByTestId('rule-builder')).toBeVisible()
+    await navigateToRules(page)
     await page.getByTestId('rule-ai-toggle').click()
     await expect(page.getByTestId('constraint-ai-panel')).toBeVisible()
     await expect(page.getByTestId('constraint-ai-input')).toBeVisible()
@@ -95,18 +101,6 @@ test.describe.serial('排课规则：AI 语义锚定与原地补齐', () => {
     await page.getByTestId('constraint-ai-input').fill(text)
     await page.getByTestId('constraint-ai-generate').click()
     await expect(page.getByTestId('constraint-ai-run')).toBeVisible()
-  }
-
-  async function saveRulesAndWait(page: Page) {
-    const saved = page.waitForResponse(
-      (res) =>
-        res.url().includes('/api/constraints') &&
-        res.request().method() === 'PUT' &&
-        res.status() === 200,
-    )
-    await page.getByTestId('rule-save').click()
-    await saved
-    await expect(page.getByTestId('rule-save')).toBeDisabled()
   }
 
   test('所有行政周五上午不安排上课：卡片内选人建组并走 /resolve 变绿加入保存', async ({ page }) => {
@@ -127,7 +121,7 @@ test.describe.serial('排课规则：AI 语义锚定与原地补齐', () => {
       ],
     })
 
-    await uiLogin(page, 'admin', 'admin123')
+    await uiLogin(page, SUPER_ADMIN.username, SUPER_ADMIN.password)
     await openAiPanel(page)
     await submitPrompt(page, `所有${adminGroupName}周五上午不安排上课`)
 
@@ -159,8 +153,9 @@ test.describe.serial('排课规则：AI 语义锚定与原地补齐', () => {
     const ruleCard = page.getByTestId('rule-card').filter({ hasText: adminGroupName })
     await expect(ruleCard).toHaveCount(1)
     await expect(ruleCard).toContainText('不上课')
-    await saveRulesAndWait(page)
+    await saveRuleBuilder(page)
 
+    // 显式验证刷新恢复持久化
     await page.reload()
     await expect(page.getByTestId('rule-card').filter({ hasText: adminGroupName })).toHaveCount(1)
     expect(errors).toEqual([])
@@ -184,7 +179,7 @@ test.describe.serial('排课规则：AI 语义锚定与原地补齐', () => {
       ],
     })
 
-    await uiLogin(page, 'admin', 'admin123')
+    await uiLogin(page, SUPER_ADMIN.username, SUPER_ADMIN.password)
     await openAiPanel(page)
     await submitPrompt(page, '每周一第7节固定为班会课')
 
@@ -218,12 +213,12 @@ test.describe.serial('排课规则：AI 语义锚定与原地补齐', () => {
     const ruleCard = page.getByTestId('rule-card').filter({ hasText: '班会' })
     await expect(ruleCard).toHaveCount(1)
     await expect(ruleCard).toContainText('周一第 7 节')
-    await saveRulesAndWait(page)
+    await saveRuleBuilder(page)
 
     const draftId = await solveDraft(api, seed.semesterId)
     await publishDraft(api, draftId)
 
-    await page.goto('/workbench/timetable')
+    await navigateToTimetable(page)
     await expect(page.getByTestId('timetable-activity-block').filter({ hasText: '班会' }).first()).toBeVisible()
     expect(errors).toEqual([])
   })

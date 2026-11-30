@@ -58,6 +58,40 @@ class ConstraintProposalNormalizerTest {
                 .containsExactlyInAnyOrder(31L, 32L, 33L);
         assertThat(withException.entries())
                 .allMatch(e -> "全校活动".equals(e.params().get("activityLabel")));
+        assertThat(withException.entries())
+                .extracting(e -> e.groupKey())
+                .containsOnly("nl-1-p1");
+    }
+
+    @Test
+    void gradeAndMultiClassUnavailableAssignPerClassGroupKeyWhileWholeSchoolSharesOne() {
+        // Grade-scoped CLASS_UNAVAILABLE (七年级 = classes 31, 32) across 2 days:
+        // each class gets its own groupKey across its slots, never sharing one multi-class groupKey.
+        ConstraintProposalDto gradeScoped = normalizeOne("""
+                {"type":"CLASS_UNAVAILABLE","status":"READY","days":[1,5],"periods":[7],
+                 "gradeName":"七年级","activityLabel":"七年级班会"}""");
+
+        assertThat(gradeScoped.status()).isEqualTo(ConstraintProposalNormalizer.READY);
+        assertThat(gradeScoped.entries()).hasSize(4);
+        assertThat(gradeScoped.entries().stream()
+                .filter(e -> Long.valueOf(31L).equals(((Number) e.params().get("classId")).longValue()))
+                .map(e -> e.groupKey()))
+                .containsOnly("nl-1-p1-c31");
+        assertThat(gradeScoped.entries().stream()
+                .filter(e -> Long.valueOf(32L).equals(((Number) e.params().get("classId")).longValue()))
+                .map(e -> e.groupKey()))
+                .containsOnly("nl-1-p1-c32");
+
+        // Explicit multi-class CLASS_UNAVAILABLE: distinct per-class groupKey per class.
+        ConstraintProposalDto multiClass = normalizeOne("""
+                {"type":"CLASS_UNAVAILABLE","status":"READY","days":[5],"periods":[7],
+                 "classNames":["七(1)班","九(1)班"],"activityLabel":"指定班会"}""");
+
+        assertThat(multiClass.status()).isEqualTo(ConstraintProposalNormalizer.READY);
+        assertThat(multiClass.entries()).hasSize(2);
+        assertThat(multiClass.entries())
+                .extracting(e -> e.groupKey())
+                .containsExactlyInAnyOrder("nl-1-p1-c31", "nl-1-p1-c33");
     }
 
     @Test

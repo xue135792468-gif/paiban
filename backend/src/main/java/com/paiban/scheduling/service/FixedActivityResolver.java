@@ -117,7 +117,7 @@ public class FixedActivityResolver {
             Set<String> teacherLabels = new LinkedHashSet<>();
 
             for (Requirement requirement : requirements) {
-                SlotLabels resolved = resolveRequirementAtSlot(requirement, day, periodNo);
+                SlotLabels resolved = resolveRequirementAtSlot(requirement, day, periodNo, activeSet);
                 if (resolved.labels().isEmpty()) {
                     continue;
                 }
@@ -158,7 +158,7 @@ public class FixedActivityResolver {
             boolean wholeSchool, boolean allClasses, Set<Long> targetClassIds, Set<String> labels) {}
 
     private static SlotLabels resolveRequirementAtSlot(
-            Requirement requirement, int dayOfWeek, int periodNo) {
+            Requirement requirement, int dayOfWeek, int periodNo, Set<Long> activeSet) {
         boolean allClasses = false;
         Set<Long> targetClassIds = new LinkedHashSet<>();
         Set<String> labels = new LinkedHashSet<>();
@@ -182,9 +182,15 @@ public class FixedActivityResolver {
                 labels.add(label);
             }
         }
+        int activeTargetCount = 0;
+        for (Long classId : targetClassIds) {
+            if (activeSet.contains(classId)) {
+                activeTargetCount++;
+            }
+        }
         // Whole-school without exceptions (allClasses) or whole-school-minus-exceptions
-        // (multiple classes sharing one requirement group) also apply to teacher timetables.
-        boolean wholeSchool = allClasses || targetClassIds.size() >= 2;
+        // (multiple active classes sharing one requirement group) also apply to teacher timetables.
+        boolean wholeSchool = allClasses || (activeSet.size() >= 2 && activeTargetCount >= 2);
         return new SlotLabels(wholeSchool, allClasses, targetClassIds, labels);
     }
 }

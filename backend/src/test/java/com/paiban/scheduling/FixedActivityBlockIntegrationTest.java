@@ -273,6 +273,85 @@ class FixedActivityBlockIntegrationTest extends ApiIntegrationTest {
         assertThat(schoolPdfText).contains("全体教师会议").contains("大课间").contains("一班班会");
     }
 
+    @Test
+    void gradeAndMultiClassActivityBlocksStayOutOfTeacherBlocksAndInactiveClassesDoNotTriggerWholeSchool() {
+        String token = adminToken();
+        String suffix = TestData.suffix();
+        long semester = TestData.semesterStarting(token, ScheduleFixture.nextMonday());
+        as(token).body(Map.of("morningCount", 4, "afternoonCount", 0, "eveningCount", 0,
+                        "days", List.of(1)))
+                .post("/api/semesters/" + semester + "/periods/default").then().statusCode(200);
+        List<Map<String, Object>> slots = as(token).get("/api/semesters/" + semester + "/periods")
+                .then().statusCode(200).extract().jsonPath().getList("$");
+        long p4 = ((Number) slots.get(3).get("id")).longValue();
+
+        long grade1 = TestData.grade(token, semester, "高一" + suffix);
+        long grade2 = TestData.grade(token, semester, "高二" + suffix);
+        long classA = TestData.adminClass(token, semester, grade1, "高一1班" + suffix);
+        long classB = TestData.adminClass(token, semester, grade1, "高一2班" + suffix);
+        long classC = TestData.adminClass(token, semester, grade2, "高二1班" + suffix);
+        long teacher = TestData.teacher(token, "活动师" + suffix);
+        long course = TestData.course(token, "语文" + suffix);
+        long aid = as(token).body(Map.of(
+                        "classId", classA, "teacherId", teacher,
+                        "courseId", course, "weeklyLessons", 1))
+                .post("/api/assignments").then().statusCode(200).extract().jsonPath().getLong("id");
+
+        TimetableDraft draft = new TimetableDraft();
+        draft.setSemesterId(semester);
+        draft.setName("作用域草稿" + suffix);
+        draft = drafts.save(draft);
+        DraftLesson dl = new DraftLesson();
+        dl.setDraftId(draft.getId());
+        dl.setAssignmentId(aid);
+        dl.setLessonIndex(1);
+        dl.setAdminClassId(classA);
+        dl.setTeacherId(teacher);
+        dl.setCourseId(course);
+        dl.setStudentCount(45);
+        dl.setPeriodId(p4);
+        lessons.save(dl);
+
+        List<Map<String, Object>> all = new ArrayList<>();
+        for (String type : List.of("TEACHER_CONFLICT", "CLASS_CONFLICT", "CLASS_GAP_MINIMIZED")) {
+            all.add(Map.of("type", type, "params", Map.of(), "enabled", true,
+                    "hard", true, "weight", 100));
+        }
+        all.add(banConfig(List.of(
+                // (a) whole-school (classId == null) -> teacherBlocks + all classBlocks
+                entry(null, 1, 1, "whole-all", "全校例会"),
+                // (a) whole-school-minus-exception (3 classes minus classC, shared groupKey) -> teacherBlocks
+                entry(classA, 1, 2, "whole-exc", "除三班活动"),
+                entry(classB, 1, 2, "whole-exc", "除三班活动"),
+                // (b) grade-scoped / multi-class with per-class groupKeys -> classBlocks ONLY
+                entry(classA, 1, 3, "grade1-c" + classA, "高一班会"),
+                entry(classB, 1, 3, "grade1-c" + classB, "高一班会"))));
+        long ver = as(token).queryParam("semesterId", semester).get("/api/constraints/state")
+                .then().statusCode(200).extract().jsonPath().getLong("version");
+        as(token).queryParam("semesterId", semester).queryParam("baseVersion", ver)
+                .body(Map.of("configs", all)).put("/api/constraints").then().statusCode(200);
+        as(token).post("/api/timetable-drafts/" + draft.getId() + "/publish").then().statusCode(200);
+
+        Response activeRes = as(token).get("/api/timetable/activity-blocks");
+        activeRes.then().statusCode(200);
+        assertThat(activeRes.jsonPath().getList("teacherBlocks.activityLabel", String.class))
+                .containsExactlyInAnyOrder("全校例会", "除三班活动")
+                .doesNotContain("高一班会");
+        assertThat(activeRes.jsonPath().getList("classBlocks", Map.class).stream()
+                .filter(b -> "高一班会".equals(b.get("activityLabel")))
+                .map(b -> ((Number) b.get("classId")).longValue())
+                .toList())
+                .containsExactlyInAnyOrder(classA, classB);
+
+        // Soft-delete classB so only classA remains active in "whole-exc":
+        // activeTargetCount drops to 1 (< 2), so "除三班活动" must no longer count as whole-school.
+        as(token).delete("/api/classes/" + classB).then().statusCode(200);
+        Response afterDelete = as(token).get("/api/timetable/activity-blocks");
+        afterDelete.then().statusCode(200);
+        assertThat(afterDelete.jsonPath().getList("teacherBlocks.activityLabel", String.class))
+                .containsExactly("全校例会");
+    }
+
     private static String readExcelText(byte[] bytes, int sheetIndex) throws Exception {
         try (Workbook wb = WorkbookFactory.create(new ByteArrayInputStream(bytes))) {
             return sheetText(wb.getSheetAt(sheetIndex));
