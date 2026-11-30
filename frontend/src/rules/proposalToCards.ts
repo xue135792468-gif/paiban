@@ -96,6 +96,26 @@ function classGroups(
   proposal: ConstraintProposal,
   allClassIds: number[],
 ): EntryGroup[] | ProposalRejection {
+  const explicitGroupKeys = new Set(
+    proposal.entries
+      .map((entry) => entry.groupKey?.trim() || null)
+      .filter((key): key is string => key !== null),
+  )
+  if (explicitGroupKeys.size > 1) {
+    // Normalizer emitted distinct per-class groupKeys (grade or explicit multi-class):
+    // keep each class group separate so compiler.ts does not treat it as "全校除了...".
+    const byGroup = new Map<string, EntryGroup>()
+    for (const entry of proposal.entries) {
+      const key = entry.groupKey?.trim() || 'default'
+      const existing = byGroup.get(key)
+      if (existing) {
+        existing.entries.push(entry)
+      } else {
+        byGroup.set(key, { entries: [entry] })
+      }
+    }
+    return Array.from(byGroup.values())
+  }
   const ids = proposal.entries.map((entry) => toInteger(entry.params.classId))
   const named = ids.filter((id): id is number => id !== null)
   if (named.length === 0) {

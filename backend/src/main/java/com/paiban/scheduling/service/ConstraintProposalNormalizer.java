@@ -456,7 +456,7 @@ public final class ConstraintProposalNormalizer {
                     "请缩短活动名称至 30 字以内", List.of("activityLabel"));
         }
 
-        List<Long> targetClassIds = resolveNoClassTargets(node, context, attempt);
+        NoClassTargets targets = resolveNoClassTargets(node, context, attempt);
         SlotResolution slots = resolveSlots(node, context, attempt);
 
         if (StringUtils.hasText(activityLabel) && attempt.equivNotes.isEmpty()
@@ -464,21 +464,25 @@ public final class ConstraintProposalNormalizer {
             attempt.equivNotes.add("固定活动占位（活动名称：「" + activityLabel
                     + "」），将在对应课表与导出文件中印出");
         }
-        if (targetClassIds.isEmpty()) {
+        if (targets.classIds().isEmpty()) {
             // Whole school (empty list sentinel means whole school; rejection already flagged if invalid)
-            emitNoClassEntries(Collections.singletonList(null), slots, activityLabel, attempt, groupKey);
+            emitNoClassEntries(Collections.singletonList(null), slots, activityLabel, attempt, groupKey, false);
         } else {
-            emitNoClassEntries(targetClassIds, slots, activityLabel, attempt, groupKey);
+            emitNoClassEntries(targets.classIds(), slots, activityLabel, attempt, groupKey, targets.perClassGroup());
         }
     }
+
+    private record NoClassTargets(List<Long> classIds, boolean perClassGroup) {}
 
     private static void emitNoClassEntries(
             List<Long> classIds,
             SlotResolution slots,
             String activityLabel,
             Attempt attempt,
-            String groupKey) {
+            String groupKey,
+            boolean perClassGroup) {
         for (Long classId : classIds) {
+            String key = perClassGroup && classId != null ? groupKey + "-c" + classId : groupKey;
             if (slots.timeGroupId() != null) {
                 Map<String, Object> params = new LinkedHashMap<>();
                 if (classId != null) {
@@ -488,7 +492,7 @@ public final class ConstraintProposalNormalizer {
                 if (StringUtils.hasText(activityLabel)) {
                     params.put("activityLabel", activityLabel);
                 }
-                attempt.entries.add(entry(params, groupKey));
+                attempt.entries.add(entry(params, key));
             } else {
                 for (int[] slot : slots.slots()) {
                     Map<String, Object> params = new LinkedHashMap<>();
@@ -500,13 +504,13 @@ public final class ConstraintProposalNormalizer {
                     if (StringUtils.hasText(activityLabel)) {
                         params.put("activityLabel", activityLabel);
                     }
-                    attempt.entries.add(entry(params, groupKey));
+                    attempt.entries.add(entry(params, key));
                 }
             }
         }
     }
 
-    private static List<Long> resolveNoClassTargets(
+    private static NoClassTargets resolveNoClassTargets(
             JsonNode node, Context context, Attempt attempt) {
         boolean hasClass = node.has("classId") && !node.get("classId").isNull()
                 || StringUtils.hasText(text(node, "className"))
@@ -518,7 +522,7 @@ public final class ConstraintProposalNormalizer {
 
         if ((hasClass && hasGrade) || (hasClass && hasExcept) || (hasGrade && hasExcept)) {
             attempt.invalid("不能同时指定行政班、年级或排除班级", null, List.of("classId"));
-            return List.of();
+            return new NoClassTargets(List.of(), false);
         }
         if (hasExcept) {
             Set<Long> excluded = new LinkedHashSet<>();
@@ -548,12 +552,15 @@ public final class ConstraintProposalNormalizer {
                         .collect(Collectors.joining("、"));
                 attempt.equivNotes.add("全校范围排除「" + excludedLabel + "」，共作用于其余 " + remaining.size() + " 个行政班");
             }
-            return remaining.size() == context.classes().size() ? List.of() : remaining;
+            // Whole-school-minus-exceptions shares ONE groupKey so FixedActivityResolver
+            // and compiler.ts preserve the "全校除了..." semantics.
+            return new NoClassTargets(
+                    remaining.size() == context.classes().size() ? List.of() : remaining, false);
         }
         if (hasGrade) {
             Long gradeId = resolveGradeId(node, context, attempt);
             if (gradeId == null) {
-                return List.of();
+                return new NoClassTargets(List.of(), false);
             }
             List<Long> gradeClasses = context.classes().stream()
                     .filter(c -> Objects.equals(c.gradeId(), gradeId))
@@ -561,12 +568,12 @@ public final class ConstraintProposalNormalizer {
                     .toList();
             if (gradeClasses.isEmpty()) {
                 attempt.missingData("所选年级下暂无行政班", List.of("classId"));
-                return List.of();
+                return new NoClassTargets(List.of(), false);
             }
             String gradeName = context.grades().stream()
                     .filter(g -> g.id() == gradeId).map(GradeRef::name).findFirst().orElse("");
             attempt.equivNotes.add("按年级「" + gradeName + "」展开为下属 " + gradeClasses.size() + " 个行政班");
-            return gradeClasses;
+            return new NoClassTargets(gradeClasses, true);
         }
         if (hasClass) {
             List<Long> classIds = new ArrayList<>();
@@ -591,9 +598,9 @@ public final class ConstraintProposalNormalizer {
                     classIds.add(id);
                 }
             }
-            return classIds;
+            return new NoClassTargets(classIds, true);
         }
-        return List.of();
+        return new NoClassTargets(List.of(), false);
     }
 
     private static void buildCourseFixedSlot(

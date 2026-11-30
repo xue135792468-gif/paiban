@@ -118,6 +118,26 @@ describe('cardsFromProposal: suggestions become unsaved rule cards', () => {
     expect(describeSentence(sentence, names)).toBe('全校 周一第 1 节 不上课，除了 九（3）班')
   })
 
+  it('keeps distinct per-class groupKeys from normalizer as separate class cards instead of whole-school-except', () => {
+    const result = cardsFromProposal([
+      proposal({
+        type: 'CLASS_UNAVAILABLE',
+        typeName: '每周不上课时段',
+        entries: [
+          { params: { classId: 1, dayOfWeek: 1, periodNo: 7, activityLabel: '年级班会' }, groupKey: 'nl-1-p1-c1' },
+          { params: { classId: 2, dayOfWeek: 1, periodNo: 7, activityLabel: '年级班会' }, groupKey: 'nl-1-p1-c2' },
+        ],
+      }),
+    ], { allClassIds: [1, 2, 3] })
+
+    expect(result.rejected).toEqual([])
+    expect(result.cards).toHaveLength(2)
+    expect(result.cards.map((card) => card.sentences[0].classId)).toEqual([1, 2])
+    expect(result.cards.every((card) => card.sentences[0].exceptionClassIds.length === 0)).toBe(true)
+    expect(describeSentence(result.cards[0].sentences[0], names)).toBe('九（1）班 周一第 7 节 不上课（年级班会）')
+    expect(describeSentence(result.cards[1].sentences[0], names)).toBe('九（2）班 周一第 7 节 不上课（年级班会）')
+  })
+
   it('keeps the global teacher scope when the suggestion names no teacher', () => {
     const result = cardsFromProposal([
       proposal({

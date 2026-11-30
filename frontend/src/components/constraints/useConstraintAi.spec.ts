@@ -420,4 +420,118 @@ describe('useConstraintAi', () => {
     expect(refreshRuleGroups).not.toHaveBeenCalled()
     expect(ai.proposals.value[0].status).toBe('NEEDS_INPUT')
   })
+
+  it('多轮 /resolve 累加先前的原地修改，不丢失上一轮的强度、分组或数值', async () => {
+    const baseProposal = {
+      proposalId: 'p1',
+      sourceText: '所有行政周五上午尽量不安排上课',
+      type: 'TEACHER_UNAVAILABLE',
+      typeName: '教师禁排时段',
+      strength: 'HARD' as const,
+      effectiveHard: true,
+      effectiveWeight: null,
+      status: 'NEEDS_INPUT' as const,
+      explanation: '',
+      reason: '缺少教师分组与课节',
+      params: {},
+      entries: [],
+      candidates: [],
+    }
+    httpMock.post.mockResolvedValue({
+      data: { ...baseProposal, strength: 'SOFT', effectiveHard: false, status: 'READY' },
+    })
+
+    const ai = useConstraintAi({ semesterId: ref(1) })
+    ai.run.value = run({ proposals: [baseProposal] })
+
+    await ai.resolveProposal('p1', { strength: 'SOFT' })
+    await ai.resolveProposal('p1', { teacherGroupId: 99 })
+    await ai.resolveProposal('p1', { days: [5], periods: [1, 2] })
+
+    expect(httpMock.post).toHaveBeenNthCalledWith(1, '/constraint-proposals/7/resolve', {
+      proposalId: 'p1',
+      strength: 'SOFT',
+    })
+    expect(httpMock.post).toHaveBeenNthCalledWith(2, '/constraint-proposals/7/resolve', {
+      proposalId: 'p1',
+      strength: 'SOFT',
+      teacherGroupId: 99,
+    })
+    expect(httpMock.post).toHaveBeenNthCalledWith(3, '/constraint-proposals/7/resolve', {
+      proposalId: 'p1',
+      strength: 'SOFT',
+      teacherGroupId: 99,
+      days: [5],
+      periods: [1, 2],
+    })
+  })
+
+  it('多轮 /resolve 合并嵌套 values 且切换 targetType 时剔除不兼容的课程目标键', async () => {
+    const courseProposal = {
+      proposalId: 'p1',
+      sourceText: '每周一第7节固定为班会课',
+      type: 'COURSE_FIXED_SLOT',
+      typeName: '课程固排',
+      strength: 'HARD' as const,
+      effectiveHard: true,
+      effectiveWeight: null,
+      status: 'NEEDS_INPUT' as const,
+      explanation: '',
+      reason: '缺少课节',
+      params: {},
+      entries: [],
+      candidates: [],
+    }
+    httpMock.post.mockResolvedValue({
+      data: { ...courseProposal, status: 'READY' },
+    })
+
+    const ai = useConstraintAi({ semesterId: ref(1) })
+    ai.run.value = run({ proposals: [courseProposal] })
+
+    await ai.resolveProposal('p1', {
+      courseId: 21,
+      strength: 'SOFT',
+      values: { maxPerDay: 2 },
+    })
+    await ai.resolveProposal('p1', {
+      days: [1],
+      periods: [7],
+      values: { beforePeriodNo: 4 },
+    })
+    await ai.resolveProposal('p1', {
+      targetType: 'CLASS_UNAVAILABLE',
+      activityLabel: '班会',
+    })
+
+    expect(httpMock.post).toHaveBeenNthCalledWith(2, '/constraint-proposals/7/resolve', {
+      proposalId: 'p1',
+      courseId: 21,
+      strength: 'SOFT',
+      days: [1],
+      periods: [7],
+      values: { maxPerDay: 2, beforePeriodNo: 4 },
+    })
+    expect(httpMock.post).toHaveBeenNthCalledWith(3, '/constraint-proposals/7/resolve', {
+      proposalId: 'p1',
+      targetType: 'CLASS_UNAVAILABLE',
+      activityLabel: '班会',
+      strength: 'SOFT',
+      days: [1],
+      periods: [7],
+      values: { maxPerDay: 2, beforePeriodNo: 4 },
+    })
+
+    // Switching runs via generate() or reset() clears resolveHistory.
+    httpMock.get.mockResolvedValue({ data: [] })
+    httpMock.post.mockResolvedValueOnce({ data: run({ id: 8, proposals: [courseProposal] }) })
+    ai.text.value = '新要求'
+    await ai.generate()
+    httpMock.post.mockResolvedValueOnce({ data: { ...courseProposal, status: 'READY' } })
+    await ai.resolveProposal('p1', { days: [2] })
+    expect(httpMock.post).toHaveBeenLastCalledWith('/constraint-proposals/8/resolve', {
+      proposalId: 'p1',
+      days: [2],
+    })
+  })
 })

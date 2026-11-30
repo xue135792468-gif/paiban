@@ -1,10 +1,14 @@
-import { expect, test, type APIRequestContext, type Page } from '@playwright/test'
+import { expect, test, type APIRequestContext } from '@playwright/test'
 import {
+  SUPER_ADMIN,
   apiCall,
   apiLogin,
+  navigateToRules,
   newContext,
   pickOption,
+  saveRuleBuilder,
   seedConstraintScenario,
+  selectRuleDays,
   trackBrowserErrors,
   uiLogin,
   type ConstraintSeed,
@@ -12,8 +16,11 @@ import {
 
 /**
  * 票 03：COURSE_FIXED_SLOT（指定课程固定在某个节次）手工规则编辑、强度/范围切换、停用与删除闭环。
+ * 角色：SUPER_ADMIN（admin）；设备与视口：桌面 1440×900；
+ * 起点：登录后默认落地页（/），经侧边栏可见控件进入「排课规则」。
  */
 test.describe('排课规则：课程固定节次 (COURSE_FIXED_SLOT)', () => {
+  test.use({ viewport: { width: 1440, height: 900 } })
   let api: APIRequestContext
   let token: string
   let seed: ConstraintSeed
@@ -58,35 +65,11 @@ test.describe('排课规则：课程固定节次 (COURSE_FIXED_SLOT)', () => {
     )
   }
 
-  async function saveChanges(page: Page) {
-    const saved = page.waitForResponse(
-      (response) =>
-        response.url().includes('/api/constraints') &&
-        response.request().method() === 'PUT' &&
-        response.status() === 200,
-    )
-    await page.getByTestId('rule-save').click()
-    await saved
-    await expect(page.getByTestId('rule-save')).toBeDisabled()
-  }
-
-  async function selectDays(page: Page, labels: string[]) {
-    const select = page.getByTestId('rule-form').getByTestId('rule-days')
-    await select.click()
-    const dropdown = page.locator('.el-select-dropdown:visible').last()
-    for (const label of labels) {
-      await dropdown.getByText(label, { exact: true }).first().click()
-    }
-    await page.keyboard.press('Escape')
-    await expect(dropdown).toBeHidden()
-  }
-
   test('新建、编辑、停用与删除 COURSE_FIXED_SLOT 规则卡并保持无损回显', async ({ page }) => {
     const errors = trackBrowserErrors(page)
     await clearRules()
-    await uiLogin(page, 'admin', 'admin123')
-    await page.goto('/rules')
-    await expect(page.getByTestId('rule-builder')).toBeVisible()
+    await uiLogin(page, SUPER_ADMIN.username, SUPER_ADMIN.password)
+    await navigateToRules(page)
 
     const course = seed.courses[0]
     await page.getByTestId('rule-new').click()
@@ -94,7 +77,7 @@ test.describe('排课规则：课程固定节次 (COURSE_FIXED_SLOT)', () => {
     await pickOption(editor, 'rule-subject', `课程 · ${course.name}`)
     await pickOption(editor, 'rule-type', '固定排课')
     await pickOption(editor, 'rule-course-scope', `年级 · ${grade.name}`)
-    await selectDays(page, ['周一'])
+    await selectRuleDays(editor, ['周一'])
     await editor.getByTestId('rule-period-3').click()
 
     await expect(editor.getByTestId('rule-preview')).toContainText(`${grade.name} ${course.name} 固定排在 周一第 3 节`)
@@ -102,7 +85,7 @@ test.describe('排课规则：课程固定节次 (COURSE_FIXED_SLOT)', () => {
 
     await expect(page.getByTestId('rule-card')).toHaveCount(1)
     await expect(page.getByTestId('rule-sentence')).toContainText('固定排在 周一第 3 节')
-    await saveChanges(page)
+    await saveRuleBuilder(page)
 
     const createdState = await fetchState()
     const createdConfig = createdState.configs.find(
@@ -118,7 +101,7 @@ test.describe('排课规则：课程固定节次 (COURSE_FIXED_SLOT)', () => {
       periodNo: 3,
     })
 
-    // 刷新后应无损回显在规则卡列表中
+    // 显式验证刷新后应无损回显在规则卡列表中
     await page.reload()
     await expect(page.getByTestId('rule-card')).toHaveCount(1)
     await expect(page.getByTestId('rule-sentence')).toContainText(`${grade.name} ${course.name} 固定排在 周一第 3 节`)
@@ -128,7 +111,7 @@ test.describe('排课规则：课程固定节次 (COURSE_FIXED_SLOT)', () => {
     await pickOption(editor, 'rule-course-scope', `班级 · ${classA.name}`)
     await editor.getByTestId('rule-strength').getByText('尽量').click()
     await editor.getByTestId('rule-submit').click()
-    await saveChanges(page)
+    await saveRuleBuilder(page)
 
     const updatedState = await fetchState()
     const updatedConfig = updatedState.configs.find(
@@ -146,7 +129,7 @@ test.describe('排课规则：课程固定节次 (COURSE_FIXED_SLOT)', () => {
     // 停用并保存
     await page.getByTestId('rule-toggle').click()
     await expect(page.getByTestId('rule-disabled-tag')).toBeVisible()
-    await saveChanges(page)
+    await saveRuleBuilder(page)
 
     const pausedState = await fetchState()
     const pausedConfig = pausedState.configs.find(

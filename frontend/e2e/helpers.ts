@@ -1405,3 +1405,72 @@ export async function expectNoFixedColumnOverlap(
   if (!targetBox || !actionBox) return
   expect(targetBox.x + targetBox.width).toBeLessThanOrEqual(actionBox.x + 1)
 }
+
+/**
+ * 桌面视口下从当前壳层通过可见侧边栏入口进入「排课规则」页（/rules），
+ * 并确认入口对该角色可发现且规则积木主视图就绪。
+ */
+export async function navigateToRules(page: Page): Promise<void> {
+  const viewport = page.viewportSize()
+  expect(viewport?.width ?? 0).toBeGreaterThanOrEqual(1280)
+  const rulesLink = page.getByTestId('layout-menu').locator('[data-tour="/rules"]')
+  await expect(rulesLink).toBeVisible()
+  await rulesLink.click()
+  await page.waitForURL((url) => url.pathname === '/rules')
+  await expect(page.getByTestId('rule-builder')).toBeVisible()
+}
+
+/**
+ * 桌面视口下通过侧边栏「课表工作台」与二级页签「课表」进入已发布课表页
+ * （/workbench/timetable），避免主流程直接跳过导航菜单硬编码跳转 URL。
+ */
+export async function navigateToTimetable(page: Page): Promise<void> {
+  const viewport = page.viewportSize()
+  expect(viewport?.width ?? 0).toBeGreaterThanOrEqual(1280)
+  const workbenchLink = page.getByTestId('layout-menu').locator('[data-tour="/workbench"]')
+  await expect(workbenchLink).toBeVisible()
+  await workbenchLink.click()
+  const timetableTab = page.locator('.page-tabs [data-tour="/workbench/timetable"]')
+  await expect(timetableTab).toBeVisible()
+  await timetableTab.click()
+  await page.waitForURL((url) => url.pathname === '/workbench/timetable')
+}
+
+/**
+ * 规则编辑器星期多选交互：逐项勾选后按 Escape 收起下拉并等待弹层销毁。
+ */
+export async function selectRuleDays(
+  scope: Locator,
+  labels: string[],
+  testId = 'rule-days',
+): Promise<void> {
+  const page = scope.page()
+  const select = scope.getByTestId(testId)
+  await select.click()
+  const dropdown = page.locator('.el-select-dropdown:visible').last()
+  for (const label of labels) {
+    const option = dropdown.getByText(label, { exact: true }).first()
+    await expect(option).toBeVisible()
+    await option.click()
+  }
+  await page.keyboard.press('Escape')
+  await expect(dropdown).toBeHidden()
+}
+
+/**
+ * 规则页保存并等待 UI 状态收敛（PUT /api/constraints 返回 200，且未保存标记消失、保存按钮禁用）。
+ */
+export async function saveRuleBuilder(page: Page): Promise<void> {
+  const saved = page.waitForResponse(
+    (response) =>
+      response.url().includes('/api/constraints') &&
+      response.request().method() === 'PUT' &&
+      response.status() === 200,
+  )
+  await page.getByTestId('rule-save').click()
+  await saved
+  await expect(async () => {
+    await expect(page.getByTestId('rule-unsaved-indicator')).toHaveCount(0)
+    await expect(page.getByTestId('rule-save')).toBeDisabled()
+  }).toPass()
+}
