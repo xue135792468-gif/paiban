@@ -295,7 +295,7 @@ public enum ConstraintType {
     }
 
     public boolean supportsNaturalLanguage() {
-        return this != CLASS_UNAVAILABLE && this != COURSE_FIXED_SLOT;
+        return !isRetired();
     }
 
     /**

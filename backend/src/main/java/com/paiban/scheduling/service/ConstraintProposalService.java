@@ -16,6 +16,8 @@ import com.paiban.foundation.domain.AdminClass;
 import com.paiban.foundation.domain.AdminClassRepository;
 import com.paiban.foundation.domain.Course;
 import com.paiban.foundation.domain.CourseRepository;
+import com.paiban.foundation.domain.Grade;
+import com.paiban.foundation.domain.GradeRepository;
 import com.paiban.foundation.domain.Period;
 import com.paiban.foundation.domain.PeriodRepository;
 import com.paiban.foundation.domain.Teacher;
@@ -24,13 +26,33 @@ import com.paiban.foundation.service.SemesterService;
 import com.paiban.identity.domain.AppUser;
 import com.paiban.identity.domain.Permissions;
 import com.paiban.identity.service.UserService;
+import com.paiban.scheduling.domain.Assignment;
+import com.paiban.scheduling.domain.AssignmentRepository;
 import com.paiban.scheduling.domain.ConstraintGenerationRun;
 import com.paiban.scheduling.domain.ConstraintGenerationRunRepository;
 import com.paiban.scheduling.domain.ConstraintRunCompletion;
+import com.paiban.scheduling.domain.ConstraintType;
+import com.paiban.scheduling.domain.RuleGroup;
+import com.paiban.scheduling.domain.RuleGroupMember;
+import com.paiban.scheduling.domain.RuleGroupMemberRepository;
+import com.paiban.scheduling.domain.RuleGroupRepository;
+import com.paiban.scheduling.domain.RuleGroupType;
 import com.paiban.scheduling.service.ConstraintProposalNormalizer.ClassRef;
 import com.paiban.scheduling.service.ConstraintProposalNormalizer.Context;
+import com.paiban.scheduling.service.ConstraintProposalNormalizer.CourseGroupRef;
 import com.paiban.scheduling.service.ConstraintProposalNormalizer.CourseRef;
+import com.paiban.scheduling.service.ConstraintProposalNormalizer.ExistingRuleRef;
+import com.paiban.scheduling.service.ConstraintProposalNormalizer.GradeRef;
+import com.paiban.scheduling.service.ConstraintProposalNormalizer.PeriodRef;
+import com.paiban.scheduling.service.ConstraintProposalNormalizer.SlotRef;
+import com.paiban.scheduling.service.ConstraintProposalNormalizer.TeacherGroupRef;
 import com.paiban.scheduling.service.ConstraintProposalNormalizer.TeacherRef;
+import com.paiban.scheduling.service.ConstraintProposalNormalizer.TimeGroupRef;
+import com.paiban.scheduling.solver.ConstraintParams;
+import com.paiban.scheduling.solver.ConstraintSettings;
+import com.paiban.scheduling.solver.ConstraintSettings.Requirement;
+import com.paiban.scheduling.solver.CourseFixedSlotResolver;
+import com.paiban.scheduling.solver.CourseFixedSlotResolver.ClassCourse;
 import com.paiban.scheduling.web.ConstraintProposalDtos.AvailabilityDto;
 import com.paiban.scheduling.web.ConstraintProposalDtos.ConstraintProposalDto;
 import com.paiban.scheduling.web.ConstraintProposalDtos.GenerateRequest;
@@ -40,10 +62,15 @@ import com.paiban.scheduling.web.ConstraintProposalDtos.ResolveProposalRequest;
 import com.paiban.scheduling.web.ConstraintProposalDtos.RunSummaryDto;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.TreeMap;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.PageRequest;
@@ -67,6 +94,7 @@ public class ConstraintProposalService {
     static final int TASK_TIMEOUT_SECONDS = 60;
     static final int MAX_INPUT_LENGTH = 2000;
     private static final int MAX_PAGE = 50;
+    private static final DateTimeFormatter TIME_FORMAT = DateTimeFormatter.ofPattern("HH:mm");
 
     private final AiGateway gateway;
     private final ConstraintGenerationRunRepository runs;
@@ -75,8 +103,13 @@ public class ConstraintProposalService {
     private final SemesterService semesters;
     private final TeacherRepository teachers;
     private final CourseRepository courses;
+    private final GradeRepository grades;
     private final AdminClassRepository adminClasses;
     private final PeriodRepository periods;
+    private final RuleGroupRepository ruleGroups;
+    private final RuleGroupMemberRepository groupMembers;
+    private final AssignmentRepository assignments;
+    private final ConstraintConfigService constraintConfigs;
     private final SettingsService settings;
     private final UserService users;
     private final ObjectMapper mapper;
@@ -91,8 +124,13 @@ public class ConstraintProposalService {
             SemesterService semesters,
             TeacherRepository teachers,
             CourseRepository courses,
+            GradeRepository grades,
             AdminClassRepository adminClasses,
             PeriodRepository periods,
+            RuleGroupRepository ruleGroups,
+            RuleGroupMemberRepository groupMembers,
+            AssignmentRepository assignments,
+            ConstraintConfigService constraintConfigs,
             SettingsService settings,
             UserService users,
             ObjectMapper mapper,
@@ -104,8 +142,13 @@ public class ConstraintProposalService {
         this.semesters = semesters;
         this.teachers = teachers;
         this.courses = courses;
+        this.grades = grades;
         this.adminClasses = adminClasses;
         this.periods = periods;
+        this.ruleGroups = ruleGroups;
+        this.groupMembers = groupMembers;
+        this.assignments = assignments;
+        this.constraintConfigs = constraintConfigs;
         this.settings = settings;
         this.users = users;
         this.mapper = mapper;
@@ -295,17 +338,113 @@ public class ConstraintProposalService {
         // proposal again instead of keeping the model's earlier NEEDS_INPUT verdict.
         node.put("status", "READY");
         node.remove("reason");
-        if (request.teacherId() != null) {
+        if (StringUtils.hasText(request.targetType())) {
+            String target = request.targetType().trim().toUpperCase(Locale.ROOT);
+            String current = node.path("type").asText("").trim().toUpperCase(Locale.ROOT);
+            if (!target.equals(current)) {
+                if (!("COURSE_FIXED_SLOT".equals(current) && "CLASS_UNAVAILABLE".equals(target))) {
+                    throw ApiException.badRequest("不支持将建议类型从 " + current + " 转换为 " + target);
+                }
+                String previousCourse = node.path("courseName").asText("").trim();
+                node.put("type", target);
+                node.remove("courseId");
+                node.remove("courseName");
+                node.remove("courseNames");
+                node.remove("courseGroupId");
+                node.remove("courseGroupName");
+                if (request.activityLabel() == null
+                        && !StringUtils.hasText(node.path("activityLabel").asText(""))
+                        && StringUtils.hasText(previousCourse)) {
+                    String fallback = previousCourse.length() > 30
+                            ? previousCourse.substring(0, 30) : previousCourse;
+                    node.put("activityLabel", fallback);
+                }
+            }
+        }
+        if (request.teacherGroupId() != null) {
+            TeacherGroupRef group = findTeacherGroup(context, request.teacherGroupId());
+            node.put("teacherGroupId", group.id());
+            node.put("teacherGroupName", group.name());
+            node.remove("teacherId");
+            node.remove("teacherName");
+            node.remove("teacherNames");
+        } else if (request.teacherId() != null) {
+            node.put("teacherId", request.teacherId());
             node.put("teacherName", teacherName(context, request.teacherId()));
+            node.remove("teacherGroupId");
+            node.remove("teacherGroupName");
+            node.remove("teacherNames");
         }
-        if (request.courseId() != null) {
+        if (request.courseGroupId() != null) {
+            CourseGroupRef group = findCourseGroup(context, request.courseGroupId());
+            node.put("courseGroupId", group.id());
+            node.put("courseGroupName", group.name());
+            node.remove("courseId");
+            node.remove("courseName");
+            node.remove("courseNames");
+        } else if (request.courseId() != null) {
+            node.put("courseId", request.courseId());
             node.put("courseName", courseName(context, request.courseId()));
+            node.remove("courseGroupId");
+            node.remove("courseGroupName");
+            node.remove("courseNames");
         }
-        if (request.classId() != null) {
+        if (request.exceptClassIds() != null) {
+            List<String> exceptNames = new ArrayList<>();
+            for (Long cid : request.exceptClassIds()) {
+                exceptNames.add(className(context, cid));
+            }
+            node.set("exceptClassIds", mapper.valueToTree(request.exceptClassIds()));
+            node.set("exceptClassNames", mapper.valueToTree(exceptNames));
+            node.remove("classId");
+            node.remove("className");
+            node.remove("classNames");
+            node.remove("gradeId");
+            node.remove("gradeName");
+        } else if (request.classId() != null) {
+            node.put("classId", request.classId());
             node.put("className", className(context, request.classId()));
+            node.remove("gradeId");
+            node.remove("gradeName");
+            node.remove("exceptClassIds");
+            node.remove("exceptClassNames");
+        } else if (request.gradeId() != null) {
+            node.put("gradeId", request.gradeId());
+            node.put("gradeName", gradeName(context, request.gradeId()));
+            node.remove("classId");
+            node.remove("className");
+            node.remove("classNames");
+            node.remove("exceptClassIds");
+            node.remove("exceptClassNames");
+        }
+        if (request.activityLabel() != null) {
+            String trimmed = request.activityLabel().trim();
+            if (StringUtils.hasText(trimmed)) {
+                node.put("activityLabel", trimmed);
+            } else {
+                node.remove("activityLabel");
+            }
         }
         if (request.strength() != null && StringUtils.hasText(request.strength())) {
-            node.put("strength", request.strength().trim().toUpperCase());
+            node.put("strength", request.strength().trim().toUpperCase(Locale.ROOT));
+        }
+        if (request.timeGroupId() != null) {
+            TimeGroupRef tg = findTimeGroup(context, request.timeGroupId());
+            node.put("timeGroupId", tg.id());
+            node.put("timeGroupName", tg.name());
+            if (request.periods() == null) {
+                node.remove("periods");
+                node.remove("periodNo");
+                node.remove("section");
+                node.remove("sectionOrdinals");
+                node.remove("halfDay");
+                node.remove("timeWindow");
+            }
+            if (request.days() == null) {
+                node.remove("days");
+                node.remove("dayOfWeek");
+                node.remove("allDays");
+            }
         }
         if (request.days() != null) {
             node.set("days", mapper.valueToTree(request.days()));
@@ -313,28 +452,63 @@ public class ConstraintProposalService {
         }
         if (request.periods() != null) {
             node.set("periods", mapper.valueToTree(request.periods()));
+            node.remove("periodNo");
+            node.remove("section");
+            node.remove("sectionOrdinals");
+            node.remove("timeGroupId");
+            node.remove("timeGroupName");
+            node.remove("halfDay");
+            node.remove("timeWindow");
         }
         if (request.values() != null) {
-            node.set("values", mapper.valueToTree(request.values()));
+            ObjectNode mergedValues = node.path("values").isObject()
+                    ? ((ObjectNode) node.path("values")).deepCopy()
+                    : mapper.createObjectNode();
+            request.values().forEach((k, v) -> mergedValues.set(k, mapper.valueToTree(v)));
+            node.set("values", mergedValues);
         }
     }
 
     private String teacherName(Context context, Long id) {
         return context.teachers().stream().filter(teacher -> teacher.id() == id)
-                .map(teacher -> teacher.name()).findFirst()
+                .map(TeacherRef::name).findFirst()
                 .orElseThrow(() -> ApiException.badRequest("教师不存在: " + id));
     }
 
     private String courseName(Context context, Long id) {
         return context.courses().stream().filter(course -> course.id() == id)
-                .map(course -> course.name()).findFirst()
+                .map(CourseRef::name).findFirst()
                 .orElseThrow(() -> ApiException.badRequest("课程不存在: " + id));
     }
 
     private String className(Context context, Long id) {
         return context.classes().stream().filter(adminClass -> adminClass.id() == id)
-                .map(adminClass -> adminClass.name()).findFirst()
+                .map(ClassRef::name).findFirst()
                 .orElseThrow(() -> ApiException.badRequest("行政班不存在: " + id));
+    }
+
+    private String gradeName(Context context, Long id) {
+        return context.grades().stream().filter(grade -> grade.id() == id)
+                .map(GradeRef::name).findFirst()
+                .orElseThrow(() -> ApiException.badRequest("年级不存在: " + id));
+    }
+
+    private TeacherGroupRef findTeacherGroup(Context context, Long id) {
+        return context.teacherGroups().stream().filter(group -> group.id() == id)
+                .findFirst()
+                .orElseThrow(() -> ApiException.badRequest("教师分组不存在: " + id));
+    }
+
+    private CourseGroupRef findCourseGroup(Context context, Long id) {
+        return context.courseGroups().stream().filter(group -> group.id() == id)
+                .findFirst()
+                .orElseThrow(() -> ApiException.badRequest("课程分组不存在: " + id));
+    }
+
+    private TimeGroupRef findTimeGroup(Context context, Long id) {
+        return context.timeGroups().stream().filter(group -> group.id() == id)
+                .findFirst()
+                .orElseThrow(() -> ApiException.badRequest("时间分组不存在: " + id));
     }
 
     @Transactional
@@ -444,29 +618,190 @@ public class ConstraintProposalService {
 
     private Context buildContext(Long semesterId) {
         List<TeacherRef> teacherRefs = new ArrayList<>();
-        for (Teacher teacher : teachers.findAll()) {
+        Map<Long, String> teacherNames = new LinkedHashMap<>();
+        for (Teacher teacher : teachers.findAllByDeletedAtIsNullAndActiveTrueOrderByNameAsc()) {
             teacherRefs.add(new TeacherRef(teacher.getId(), teacher.getName(), teacher.getSubject()));
+            teacherNames.put(teacher.getId(), teacher.getName());
         }
-        teacherRefs.sort(java.util.Comparator.comparing(TeacherRef::id));
+        teacherRefs.sort(Comparator.comparing(TeacherRef::id));
+
         List<CourseRef> courseRefs = new ArrayList<>();
-        for (Course course : courses.findAll()) {
+        Map<Long, String> courseNames = new LinkedHashMap<>();
+        for (Course course : courses.findAllByDeletedAtIsNullOrderByNameAsc()) {
+            if (!course.isActive()) {
+                continue;
+            }
             courseRefs.add(new CourseRef(course.getId(), course.getName(), course.getSubject()));
+            courseNames.put(course.getId(), course.getName());
         }
-        courseRefs.sort(java.util.Comparator.comparing(CourseRef::id));
+        courseRefs.sort(Comparator.comparing(CourseRef::id));
+
+        List<GradeRef> gradeRefs = new ArrayList<>();
+        Map<Long, String> gradeNames = new LinkedHashMap<>();
+        for (Grade grade : grades.findBySemesterIdAndDeletedAtIsNullOrderBySortOrderAscNameAsc(semesterId)) {
+            if (!grade.isActive()) {
+                continue;
+            }
+            gradeRefs.add(new GradeRef(grade.getId(), grade.getName()));
+            gradeNames.put(grade.getId(), grade.getName());
+        }
+
         List<ClassRef> classRefs = new ArrayList<>();
-        for (AdminClass adminClass : adminClasses.findBySemesterIdOrderByGradeIdAscNameAsc(semesterId)) {
-            classRefs.add(new ClassRef(adminClass.getId(), adminClass.getName()));
+        Map<Long, String> classNames = new LinkedHashMap<>();
+        for (AdminClass adminClass : adminClasses.findBySemesterIdAndDeletedAtIsNullOrderByGradeIdAscNameAsc(semesterId)) {
+            if (!adminClass.isActive()) {
+                continue;
+            }
+            String gradeName = adminClass.getGradeId() == null ? null : gradeNames.get(adminClass.getGradeId());
+            classRefs.add(new ClassRef(adminClass.getId(), adminClass.getName(), adminClass.getGradeId(), gradeName));
+            classNames.put(adminClass.getId(), adminClass.getName());
         }
-        Map<Integer, List<Integer>> timetable = new TreeMap<>();
+
+        Map<Integer, List<PeriodRef>> periodsByDay = new TreeMap<>();
+        Set<String> validSlots = new LinkedHashSet<>();
         for (Period period : periods.findBySemesterIdOrderByDayOfWeekAscPeriodNoAsc(semesterId)) {
-            timetable.computeIfAbsent(period.getDayOfWeek(), key -> new ArrayList<>())
-                    .add(period.getPeriodNo());
+            periodsByDay.computeIfAbsent(period.getDayOfWeek(), key -> new ArrayList<>())
+                    .add(new PeriodRef(period.getDayOfWeek(), period.getPeriodNo(),
+                            period.getLabel(), period.getStartTime(), period.getEndTime()));
+            validSlots.add(period.getDayOfWeek() + "-" + period.getPeriodNo());
         }
-        timetable.values().forEach(numbers -> numbers.sort(Integer::compareTo));
-        return new Context(teacherRefs, courseRefs, classRefs, timetable);
+        periodsByDay.values().forEach(list -> list.sort(Comparator.comparingInt(PeriodRef::periodNo)));
+
+        List<RuleGroup> teacherGroupRows = ruleGroups.findByGroupTypeAndDeletedAtIsNullOrderByNameAsc(RuleGroupType.TEACHER);
+        List<RuleGroup> courseGroupRows = ruleGroups.findByGroupTypeAndDeletedAtIsNullOrderByNameAsc(RuleGroupType.COURSE);
+        List<RuleGroup> timeGroupRows = ruleGroups.findBySemesterIdAndDeletedAtIsNullOrderByNameAsc(semesterId).stream()
+                .filter(g -> g.getGroupType() == RuleGroupType.TIME)
+                .toList();
+        List<Long> allGroupIds = new ArrayList<>();
+        teacherGroupRows.forEach(g -> allGroupIds.add(g.getId()));
+        courseGroupRows.forEach(g -> allGroupIds.add(g.getId()));
+        timeGroupRows.forEach(g -> allGroupIds.add(g.getId()));
+        Map<Long, List<RuleGroupMember>> membersByGroup = new LinkedHashMap<>();
+        if (!allGroupIds.isEmpty()) {
+            for (RuleGroupMember member : groupMembers.findByGroupIdInOrderByIdAsc(allGroupIds)) {
+                membersByGroup.computeIfAbsent(member.getGroupId(), key -> new ArrayList<>()).add(member);
+            }
+        }
+
+        List<TeacherGroupRef> teacherGroupRefs = new ArrayList<>();
+        for (RuleGroup group : teacherGroupRows) {
+            List<Long> memberIds = new ArrayList<>();
+            List<String> memberNames = new ArrayList<>();
+            for (RuleGroupMember m : membersByGroup.getOrDefault(group.getId(), List.of())) {
+                if (m.getTeacherId() != null && teacherNames.containsKey(m.getTeacherId())) {
+                    memberIds.add(m.getTeacherId());
+                    memberNames.add(teacherNames.get(m.getTeacherId()));
+                }
+            }
+            teacherGroupRefs.add(new TeacherGroupRef(group.getId(), group.getName(),
+                    memberIds, memberNames, group.isAutoFilled()));
+        }
+
+        List<CourseGroupRef> courseGroupRefs = new ArrayList<>();
+        for (RuleGroup group : courseGroupRows) {
+            List<Long> memberIds = new ArrayList<>();
+            List<String> memberNames = new ArrayList<>();
+            for (RuleGroupMember m : membersByGroup.getOrDefault(group.getId(), List.of())) {
+                if (m.getCourseId() != null && courseNames.containsKey(m.getCourseId())) {
+                    memberIds.add(m.getCourseId());
+                    memberNames.add(courseNames.get(m.getCourseId()));
+                }
+            }
+            courseGroupRefs.add(new CourseGroupRef(group.getId(), group.getName(), memberIds, memberNames));
+        }
+
+        List<TimeGroupRef> timeGroupRefs = new ArrayList<>();
+        for (RuleGroup group : timeGroupRows) {
+            List<SlotRef> slots = new ArrayList<>();
+            for (RuleGroupMember m : membersByGroup.getOrDefault(group.getId(), List.of())) {
+                if (m.getDayOfWeek() != null && m.getPeriodNo() != null
+                        && validSlots.contains(m.getDayOfWeek() + "-" + m.getPeriodNo())) {
+                    slots.add(new SlotRef(m.getDayOfWeek(), m.getPeriodNo()));
+                }
+            }
+            timeGroupRefs.add(new TimeGroupRef(group.getId(), group.getName(), slots, group.isAutoFilled()));
+        }
+
+        Set<Long> activeCourseIds = new LinkedHashSet<>();
+        Set<ClassCourse> offeredCourses = new LinkedHashSet<>();
+        for (Assignment assignment : assignments.findBySemesterIdAndDeletedAtIsNull(semesterId)) {
+            if (assignment.getWeeklyLessons() > 0
+                    && assignment.getCourseId() != null
+                    && assignment.getAdminClassId() != null
+                    && courseNames.containsKey(assignment.getCourseId())
+                    && classNames.containsKey(assignment.getAdminClassId())) {
+                activeCourseIds.add(assignment.getCourseId());
+                offeredCourses.add(new ClassCourse(assignment.getAdminClassId(), assignment.getCourseId()));
+            }
+        }
+
+        List<ExistingRuleRef> existingRules = extractExistingRules(
+                semesterId, classNames, gradeNames, courseNames);
+
+        return new Context(teacherRefs, courseRefs, gradeRefs, classRefs, periodsByDay,
+                teacherGroupRefs, courseGroupRefs, timeGroupRefs,
+                activeCourseIds, offeredCourses, existingRules);
     }
 
-    /** The model sees names, subjects and the real timetable — never internal ids. */
+    private List<ExistingRuleRef> extractExistingRules(
+            Long semesterId,
+            Map<Long, String> classNames,
+            Map<Long, String> gradeNames,
+            Map<Long, String> courseNames) {
+        ConstraintSettings active = constraintConfigs.settings(semesterId);
+        List<ExistingRuleRef> refs = new ArrayList<>();
+        for (ConstraintType type : List.of(
+                ConstraintType.CLASS_UNAVAILABLE,
+                ConstraintType.COURSE_FIXED_SLOT,
+                ConstraintType.COURSE_UNAVAILABLE)) {
+            for (Requirement req : active.requirements(type)) {
+                for (Map<String, Object> entry : req.entries()) {
+                    Integer day = ConstraintParams.dayOfWeek(entry);
+                    Integer periodNo = ConstraintParams.periodNo(entry);
+                    if (day == null || periodNo == null) {
+                        continue;
+                    }
+                    Long classId = ConstraintParams.classId(entry);
+                    Long gradeId = ConstraintParams.gradeId(entry);
+                    Long courseId = ConstraintParams.courseId(entry);
+                    Long teacherId = ConstraintParams.teacherId(entry);
+                    String activityLabel = ConstraintParams.activityLabel(entry);
+                    String summary = summarizeRule(type, req.hard(), classId, gradeId, courseId,
+                            day, periodNo, activityLabel, classNames, gradeNames, courseNames);
+                    refs.add(new ExistingRuleRef(type, classId, gradeId, courseId, teacherId,
+                            day, periodNo, req.hard(), activityLabel, summary));
+                }
+            }
+        }
+        return refs;
+    }
+
+    private String summarizeRule(
+            ConstraintType type,
+            boolean hard,
+            Long classId,
+            Long gradeId,
+            Long courseId,
+            int day,
+            int periodNo,
+            String activityLabel,
+            Map<Long, String> classNames,
+            Map<Long, String> gradeNames,
+            Map<Long, String> courseNames) {
+        String scope = classId != null
+                ? classNames.getOrDefault(classId, "班级#" + classId)
+                : (gradeId != null ? gradeNames.getOrDefault(gradeId, "年级#" + gradeId) : "全校");
+        String slot = CourseFixedSlotResolver.slotLabel(day, periodNo);
+        if (type == ConstraintType.CLASS_UNAVAILABLE) {
+            String suffix = StringUtils.hasText(activityLabel) ? "（活动：" + activityLabel + "）" : "";
+            return scope + " " + slot + " 不上课" + suffix;
+        }
+        String course = courseId != null ? courseNames.getOrDefault(courseId, "课程#" + courseId) : "课程";
+        String strength = hard ? "必须" : "尽量";
+        return scope + " " + course + " " + slot + " " + type.getDisplayName() + "（" + strength + "）";
+    }
+
+    /** The model sees names, subjects, groups, timetable times and active courses — never internal ids or PII. */
     private Map<String, Object> contextJson(Context context) {
         Map<String, Object> json = new LinkedHashMap<>();
         json.put("teachers", context.teachers().stream()
@@ -477,13 +812,46 @@ public class ConstraintProposalService {
                 .map(course -> Map.of("name", course.name(),
                         "subject", course.subject() == null ? "" : course.subject()))
                 .toList());
-        json.put("classes", context.classes().stream()
-                .map(adminClass -> Map.of("name", adminClass.name()))
+        json.put("grades", context.grades().stream()
+                .map(grade -> Map.of("name", grade.name()))
                 .toList());
-        Map<String, List<Integer>> timetable = new LinkedHashMap<>();
-        context.timetable().forEach((day, numbers) ->
-                timetable.put(String.valueOf(day), numbers));
+        json.put("classes", context.classes().stream()
+                .map(adminClass -> Map.of("name", adminClass.name(),
+                        "gradeName", adminClass.gradeName() == null ? "" : adminClass.gradeName()))
+                .toList());
+
+        Map<String, List<Map<String, Object>>> timetable = new LinkedHashMap<>();
+        context.periodsByDay().forEach((day, dayPeriods) -> {
+            List<Map<String, Object>> items = new ArrayList<>(dayPeriods.size());
+            for (PeriodRef p : dayPeriods) {
+                Map<String, Object> item = new LinkedHashMap<>();
+                item.put("periodNo", p.periodNo());
+                item.put("label", p.label() == null ? "" : p.label());
+                item.put("startTime", p.startTime() == null ? "" : TIME_FORMAT.format(p.startTime()));
+                item.put("endTime", p.endTime() == null ? "" : TIME_FORMAT.format(p.endTime()));
+                items.add(item);
+            }
+            timetable.put(String.valueOf(day), items);
+        });
         json.put("timetable", timetable);
+
+        Map<String, Object> groups = new LinkedHashMap<>();
+        groups.put("teacherGroups", context.teacherGroups().stream()
+                .map(g -> Map.of("name", g.name(), "members", g.memberNames(), "autoFilled", g.autoFilled()))
+                .toList());
+        groups.put("courseGroups", context.courseGroups().stream()
+                .map(g -> Map.of("name", g.name(), "members", g.memberNames()))
+                .toList());
+        groups.put("timeGroups", context.timeGroups().stream()
+                .map(g -> Map.of("name", g.name(),
+                        "slots", g.slots().stream()
+                                .map(s -> Map.of("dayOfWeek", s.dayOfWeek(), "periodNo", s.periodNo()))
+                                .toList(),
+                        "autoFilled", g.autoFilled()))
+                .toList());
+        json.put("ruleGroups", groups);
+        json.put("activeCourseNames", context.activeCourseNames());
+        json.put("existingConstraintsSummary", context.existingConstraintsSummary());
         return json;
     }
 

@@ -28,6 +28,37 @@ public final class ConstraintProposalDtos {
     public record ProposalEntryDto(Map<String, Object> params, String groupKey,
                                    boolean enabled, Boolean hard, Integer weight) {}
 
+    /** Structured diagnostic categories when a proposal is not READY. */
+    public enum ProposalDiagnosticCategory {
+        MISSING_DATA,
+        MISSING_DEFINITION_OR_AMBIGUOUS,
+        OUT_OF_CAPABILITY,
+        CONFLICT_WITH_SCHEDULE_OR_RULES
+    }
+
+    /** Executable inline-completion or routing actions attached to a proposal. */
+    public enum ProposalActionKind {
+        CONVERT_TO_FIXED_ACTIVITY,
+        KEEP_GUIDANCE,
+        CREATE_RULE_GROUP,
+        FILL_MISSING_FIELDS,
+        PICK_CANDIDATE
+    }
+
+    public record ProposalActionDto(
+            String kind,
+            String label,
+            String groupType,
+            String suggestedName,
+            List<String> missingFields,
+            Map<String, Object> payload) {
+
+        public ProposalActionDto {
+            missingFields = missingFields == null ? List.of() : List.copyOf(missingFields);
+            payload = payload == null ? Map.of() : Map.copyOf(payload);
+        }
+    }
+
     /**
      * One independent requirement. {@code entries} is empty unless the status is
      * {@code READY}: a proposal with a missing object or an illegal slot stays visible
@@ -46,7 +77,39 @@ public final class ConstraintProposalDtos {
             String reason,
             Map<String, Object> params,
             List<ProposalEntryDto> entries,
-            List<ProposalCandidateDto> candidates) {}
+            List<ProposalCandidateDto> candidates,
+            String diagnosticCategory,
+            String blockerDetail,
+            String alternativeSuggestion,
+            String equivalenceNote,
+            List<ProposalActionDto> actions) {
+
+        public ConstraintProposalDto {
+            params = params == null ? Map.of() : params;
+            entries = entries == null ? List.of() : entries;
+            candidates = candidates == null ? List.of() : candidates;
+            actions = actions == null ? List.of() : actions;
+        }
+
+        public ConstraintProposalDto(
+                String proposalId,
+                String sourceText,
+                String type,
+                String typeName,
+                String strength,
+                boolean effectiveHard,
+                Integer effectiveWeight,
+                String status,
+                String explanation,
+                String reason,
+                Map<String, Object> params,
+                List<ProposalEntryDto> entries,
+                List<ProposalCandidateDto> candidates) {
+            this(proposalId, sourceText, type, typeName, strength, effectiveHard, effectiveWeight,
+                    status, explanation, reason, params, entries, candidates,
+                    null, null, null, null, List.of());
+        }
+    }
 
     public record RunDto(
             Long id,
@@ -79,10 +142,32 @@ public final class ConstraintProposalDtos {
             Long teacherId,
             Long courseId,
             Long classId,
+            Long teacherGroupId,
+            Long courseGroupId,
+            Long timeGroupId,
+            Long gradeId,
+            String targetType,
+            String activityLabel,
+            List<Long> exceptClassIds,
             String strength,
             List<Integer> days,
             List<Integer> periods,
-            Map<String, Object> values) {}
+            Map<String, Object> values) {
+
+        public ResolveProposalRequest(
+                String proposalId,
+                Long teacherId,
+                Long courseId,
+                Long classId,
+                String strength,
+                List<Integer> days,
+                List<Integer> periods,
+                Map<String, Object> values) {
+            this(proposalId, teacherId, courseId, classId,
+                    null, null, null, null, null, null, null,
+                    strength, days, periods, values);
+        }
+    }
 
     /** List row: enough to reopen the run without shipping every raw answer. */
     public record RunSummaryDto(Long id, String status, String inputText, String errorCode,

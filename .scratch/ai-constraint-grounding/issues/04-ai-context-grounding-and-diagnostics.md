@@ -4,7 +4,7 @@
 
 **Blocked by:** 01 — 固定活动占位（FixedActivityBlock）全链路与课表/PDF 渲染, 02 — 高频课程规则按年级/行政班收窄范围, 03 — 课程固排（CourseFixedSlot）约束全链路
 
-**Status:** ready-for-agent
+**Status:** in-progress
 
 参考：[正式规格](../spec.md)、[ADR-0039](../../../docs/adr/0039-course-fixed-slot-fixed-activity-and-ai-grounding.md)
 
