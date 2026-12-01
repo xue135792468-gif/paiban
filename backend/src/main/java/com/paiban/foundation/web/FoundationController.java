@@ -51,7 +51,8 @@ public class FoundationController {
     @GetMapping("/teachers/options")
     public List<FoundationDtos.TeacherOptionDto> teacherOptions() {
         return service.listTeacherOptions().stream()
-                .map(teacher -> new FoundationDtos.TeacherOptionDto(teacher.id(), teacher.name(), teacher.subject()))
+                .map(teacher -> new FoundationDtos.TeacherOptionDto(
+                        teacher.id(), teacher.name(), teacher.subject(), teacher.placeholder()))
                 .toList();
     }
 

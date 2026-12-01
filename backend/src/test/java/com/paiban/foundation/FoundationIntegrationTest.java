@@ -46,7 +46,35 @@ class FoundationIntegrationTest extends ApiIntegrationTest {
 
         as(token).when().get("/api/teachers")
                 .then().statusCode(200)
-                .body("name", hasItem("张老师改" + suffix));
+                .body("name", hasItem("张老师改" + suffix))
+                .body("find { it.id == " + teacherId + " }.placeholder", equalTo(false));
+    }
+
+    @Test
+    void teacherPlaceholderFlagDefaultsFalseAndPreservesWhenOmittedOnUpdate() {
+        String token = adminToken();
+        String suffix = TestData.suffix();
+
+        long placeholderId = as(token)
+                .body(Map.of("name", "信息技术" + suffix, "placeholder", true))
+                .when().post("/api/teachers")
+                .then().statusCode(200)
+                .body("placeholder", equalTo(true))
+                .extract().jsonPath().getLong("id");
+
+        as(token).when().get("/api/teachers/options")
+                .then().statusCode(200)
+                .body("find { it.id == " + placeholderId + " }.placeholder", equalTo(true));
+
+        as(token).body(Map.of("name", "信息技术组" + suffix))
+                .when().put("/api/teachers/" + placeholderId)
+                .then().statusCode(200)
+                .body("placeholder", equalTo(true));
+
+        as(token).body(Map.of("name", "王老师" + suffix, "placeholder", false))
+                .when().put("/api/teachers/" + placeholderId)
+                .then().statusCode(200)
+                .body("placeholder", equalTo(false));
     }
 
     @Test

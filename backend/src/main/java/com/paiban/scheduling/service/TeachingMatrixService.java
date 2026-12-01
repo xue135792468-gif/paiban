@@ -3,16 +3,19 @@ package com.paiban.scheduling.service;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.paiban.common.event.SchoolDataWriteLock;
 import com.paiban.common.web.ApiException;
+import com.paiban.foundation.domain.AdminClass;
 import com.paiban.foundation.domain.AdminClassRepository;
 import com.paiban.foundation.domain.Course;
 import com.paiban.foundation.domain.CourseRepository;
 import com.paiban.foundation.domain.Grade;
 import com.paiban.foundation.domain.GradeRepository;
+import com.paiban.foundation.domain.Teacher;
 import com.paiban.foundation.domain.TeacherRepository;
 import com.paiban.foundation.domain.TeachingClass;
 import com.paiban.foundation.domain.TeachingClassRepository;
 import com.paiban.foundation.service.FoundationService;
 import com.paiban.foundation.service.SemesterService;
+import com.paiban.foundation.web.FoundationDtos.CourseDto;
 import com.paiban.foundation.web.FoundationDtos.SaveClassRequest;
 import com.paiban.foundation.web.FoundationDtos.SaveCourseRequest;
 import com.paiban.foundation.web.FoundationDtos.SaveTeacherRequest;
@@ -23,12 +26,15 @@ import com.paiban.scheduling.service.TeachingMatrixPlanner.Catalogue;
 import com.paiban.scheduling.service.TeachingMatrixPlanner.Plan;
 import com.paiban.scheduling.web.TeachingMatrixDtos.Action;
 import com.paiban.scheduling.web.TeachingMatrixDtos.Options;
+import com.paiban.scheduling.web.TeachingMatrixDtos.ReplacePlaceholderRequest;
+import com.paiban.scheduling.web.TeachingMatrixDtos.ReplacePlaceholderResult;
 import com.paiban.scheduling.web.TeachingMatrixDtos.Report;
 import java.io.IOException;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -40,6 +46,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
+import org.springframework.util.StringUtils;
 import org.springframework.web.multipart.MultipartFile;
 
 @Service
@@ -147,7 +154,8 @@ public class TeachingMatrixService {
         Map<String, Long> teacherIds = new HashMap<>();
         for (var teacher : plan.teachers()) {
             Long id = teacher.existing() == null
-                    ? foundation.createTeacher(new SaveTeacherRequest(teacher.name(), null, null, null, null, true, null)).id()
+                    ? foundation.createTeacher(new SaveTeacherRequest(
+                            teacher.name(), null, null, null, null, true, null, teacher.placeholder())).id()
                     : teacher.existing().getId();
             teacherIds.put(teacher.name(), id);
         }
@@ -209,7 +217,9 @@ public class TeachingMatrixService {
             assignment.setCourseId(courseIds.get(cell.course().name()));
             assignment.setCreatedAt(Instant.now());
         }
-        assignment.setTeacherId(teacherIds.get(cell.teacher().name()));
+        Long teacherId = cell.teacher().existing() != null
+                ? cell.teacher().existing().getId() : teacherIds.get(cell.teacher().name());
+        assignment.setTeacherId(teacherId);
         assignment.setWeeklyLessons(cell.hours());
         if (cell.existing() == null) {
             assignments.save(assignment);
@@ -231,49 +241,121 @@ public class TeachingMatrixService {
     @Transactional(readOnly = true)
     public byte[] export(Long semesterId, Long gradeId, boolean template) {
         semesters.require(semesterId);
-        boolean validGrade = foundation.listGrades(semesterId).stream()
-                .anyMatch(grade -> grade.id().equals(gradeId) && grade.active());
-        if (!validGrade) {
-            throw ApiException.badRequest("请选择目标学期内的有效年级");
-        }
+        var selectedGrade = foundation.listGrades(semesterId).stream()
+                .filter(grade -> grade.id().equals(gradeId) && grade.active())
+                .findFirst()
+                .orElseThrow(() -> ApiException.badRequest("请选择目标学期内的有效年级"));
         var classList = foundation.listClasses(semesterId).stream()
                 .filter(adminClass -> adminClass.gradeId().equals(gradeId)).toList();
         Set<Long> selectedClasses = new HashSet<>();
         classList.forEach(adminClass -> selectedClasses.add(adminClass.id()));
-        Map<Long, Map<Long, String>> cells = new HashMap<>();
+        Map<Long, Map<Long, String>> teacherCells = new HashMap<>();
+        Map<Long, Map<Long, Integer>> hourCells = new HashMap<>();
         Set<Long> assignedCourses = new HashSet<>();
         var teachersById = foundation.teachersById();
         for (Assignment assignment : assignments.findBySemesterIdForList(semesterId)) {
             if (selectedClasses.contains(assignment.getAdminClassId())) {
                 var teacher = teachersById.get(assignment.getTeacherId());
                 if (teacher != null) {
-                    cells.computeIfAbsent(assignment.getAdminClassId(), ignored -> new HashMap<>())
+                    teacherCells.computeIfAbsent(assignment.getAdminClassId(), ignored -> new HashMap<>())
                             .put(assignment.getCourseId(), teacher.name());
+                    hourCells.computeIfAbsent(assignment.getAdminClassId(), ignored -> new HashMap<>())
+                            .put(assignment.getCourseId(), assignment.getWeeklyLessons());
                 }
                 assignedCourses.add(assignment.getCourseId());
             }
         }
         var courseList = foundation.listCourses().stream()
                 .filter(course -> course.active() || assignedCourses.contains(course.id())).toList();
-        List<String> headers = new ArrayList<>(TeachingMatrixWorkbook.CLASS_HEADERS);
-        courseList.forEach(course -> headers.add(course.name()));
-        List<List<String>> rows = new ArrayList<>();
+        List<String> courseNames = courseList.stream().map(CourseDto::name).toList();
+        List<TeachingMatrixWorkbook.ExportRow> exportRows = new ArrayList<>();
         for (var adminClass : classList) {
-            List<String> row = new ArrayList<>();
-            row.add(adminClass.name());
-            row.add(String.valueOf(adminClass.studentCount()));
             var headTeacher = adminClass.headTeacherId() == null ? null : teachersById.get(adminClass.headTeacherId());
-            row.add(headTeacher == null ? null : headTeacher.name());
-            Map<Long, String> byCourse = cells.getOrDefault(adminClass.id(), Map.of());
-            for (var course : courseList) {
-                row.add(template ? null : byCourse.get(course.id()));
+            Map<Long, String> byCourseTeacher = teacherCells.getOrDefault(adminClass.id(), Map.of());
+            Map<Long, Integer> byCourseHours = hourCells.getOrDefault(adminClass.id(), Map.of());
+            Map<String, String> teachersByCourseName = new LinkedHashMap<>();
+            Map<String, Integer> hoursByCourseName = new LinkedHashMap<>();
+            if (!template) {
+                for (var course : courseList) {
+                    String teacherName = byCourseTeacher.get(course.id());
+                    if (StringUtils.hasText(teacherName)) {
+                        teachersByCourseName.put(course.name(), teacherName);
+                        Integer hours = byCourseHours.get(course.id());
+                        if (hours != null) {
+                            hoursByCourseName.put(course.name(), hours);
+                        }
+                    }
+                }
             }
-            rows.add(row);
+            exportRows.add(new TeachingMatrixWorkbook.ExportRow(
+                    adminClass.name(),
+                    adminClass.studentCount(),
+                    headTeacher == null ? null : headTeacher.name(),
+                    teachersByCourseName,
+                    hoursByCourseName));
         }
         try {
-            return TeachingMatrixWorkbook.write(headers, rows);
+            return TeachingMatrixWorkbook.writeDualSheet(selectedGrade.name(), courseNames, exportRows, template);
         } catch (IOException ex) {
             throw new IllegalStateException("生成任课表失败", ex);
         }
+    }
+
+    @Transactional
+    public ReplacePlaceholderResult replacePlaceholder(ReplacePlaceholderRequest request, String actor) {
+        schoolDataLock.acquire();
+        if (semesters.list().stream().noneMatch(s -> s.id().equals(request.semesterId()))) {
+            throw ApiException.badRequest("学期不存在或已删除");
+        }
+        Set<Long> gradeClassIds = null;
+        if (request.gradeId() != null) {
+            Grade grade = grades.findById(request.gradeId()).orElse(null);
+            if (grade == null || grade.getDeletedAt() != null || !grade.isActive()
+                    || !grade.getSemesterId().equals(request.semesterId())) {
+                throw ApiException.badRequest("请选择目标学期内的有效年级");
+            }
+            gradeClassIds = classes.findByGradeIdAndDeletedAtIsNull(request.gradeId()).stream()
+                    .filter(c -> c.getSemesterId().equals(request.semesterId()))
+                    .map(AdminClass::getId)
+                    .collect(Collectors.toSet());
+        }
+        if (Objects.equals(request.placeholderTeacherId(), request.targetTeacherId())) {
+            throw ApiException.badRequest("原占位教师与目标教师不能相同");
+        }
+        Teacher source = teachers.findById(request.placeholderTeacherId()).orElse(null);
+        if (source == null || source.getDeletedAt() != null) {
+            throw ApiException.badRequest("原占位教师不存在或已删除");
+        }
+        Teacher target = teachers.findById(request.targetTeacherId()).orElse(null);
+        if (target == null || target.getDeletedAt() != null || !target.isActive()) {
+            throw ApiException.badRequest("目标教师不存在、已停用或已删除");
+        }
+        if (target.isPlaceholder()) {
+            throw ApiException.badRequest("目标教师不能是占位教师");
+        }
+        int updatedCount = 0;
+        for (Assignment assignment : assignments.findBySemesterIdAndDeletedAtIsNull(request.semesterId())) {
+            if (!Objects.equals(assignment.getTeacherId(), source.getId())) {
+                continue;
+            }
+            if (gradeClassIds != null && !gradeClassIds.contains(assignment.getAdminClassId())) {
+                continue;
+            }
+            assignment.setTeacherId(target.getId());
+            updatedCount++;
+        }
+        String scope = request.gradeId() == null ? "全校" : "年级 " + request.gradeId();
+        String detail = "学期 " + request.semesterId() + "，" + scope + "，将占位教师 "
+                + source.getName() + "(#" + source.getId() + ") 替换为 "
+                + target.getName() + "(#" + target.getId() + ")，共更新 " + updatedCount + " 条授课任务";
+        foundation.audit(
+                StringUtils.hasText(actor) ? actor : "system",
+                "ASSIGNMENT_BATCH_REPLACE",
+                AUDIT_TYPE,
+                detail,
+                updatedCount,
+                0);
+        return new ReplacePlaceholderResult(
+                updatedCount, source.getId(), source.getName(), target.getId(), target.getName());
     }
 }

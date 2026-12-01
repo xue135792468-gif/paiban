@@ -16,9 +16,19 @@ public final class FoundationDtos {
 
     public record TeacherDto(Long id, String name, String employeeNo, String phone, String email,
                              String subject, boolean active, String dingtalkUserId,
-                             String bindingStatus) {}
+                             String bindingStatus, boolean placeholder) {
+        public TeacherDto(Long id, String name, String employeeNo, String phone, String email,
+                          String subject, boolean active, String dingtalkUserId,
+                          String bindingStatus) {
+            this(id, name, employeeNo, phone, email, subject, active, dingtalkUserId, bindingStatus, false);
+        }
+    }
 
-    public record TeacherOptionDto(Long id, String name, String subject) {}
+    public record TeacherOptionDto(Long id, String name, String subject, boolean placeholder) {
+        public TeacherOptionDto(Long id, String name, String subject) {
+            this(id, name, subject, false);
+        }
+    }
 
     public record SaveTeacherRequest(@NotBlank(message = "姓名不能为空") @Size(max = 100) String name,
                                      @Size(max = 50) String employeeNo,
@@ -26,7 +36,13 @@ public final class FoundationDtos {
                                      @Size(max = 120) String email,
                                      @Size(max = 100) String subject,
                                      Boolean active,
-                                     @Size(max = 100) String dingtalkUserId) {}
+                                     @Size(max = 100) String dingtalkUserId,
+                                     Boolean placeholder) {
+        public SaveTeacherRequest(String name, String employeeNo, String phone, String email,
+                                  String subject, Boolean active, String dingtalkUserId) {
+            this(name, employeeNo, phone, email, subject, active, dingtalkUserId, null);
+        }
+    }
 
     public record CourseDto(Long id, String name, String subject, boolean allowConsecutive,
                             String color, boolean active, Integer weeklyHours) {}

@@ -66,7 +66,10 @@ class TeachingMatrixIntegrationTest extends ApiIntegrationTest {
 
         byte[] template = download(token, semester, grade, "template");
         try (var workbook = WorkbookFactory.create(new ByteArrayInputStream(template))) {
-            var sheet = workbook.getSheetAt(0);
+            assertThat(workbook.getNumberOfSheets()).isEqualTo(2);
+            assertThat(workbook.getSheetAt(0).getSheetName()).isEqualTo("各科课时统计");
+            assertThat(workbook.getSheetAt(1).getSheetName()).isEqualTo("各班级教师任课表");
+            var sheet = workbook.getSheetAt(1);
             assertThat(sheet.getRow(0).getCell(0).getStringCellValue()).isEqualTo("班级");
             assertThat(sheet.getRow(1).getCell(0).getStringCellValue()).isEqualTo("八年级（1）班");
             assertThat(sheet.getRow(1).getCell(2).getStringCellValue()).isEqualTo("张老师");
@@ -217,7 +220,7 @@ class TeachingMatrixIntegrationTest extends ApiIntegrationTest {
 
         byte[] exported = download(token, semester, grade, "export");
         try (var workbook = WorkbookFactory.create(new ByteArrayInputStream(exported))) {
-            assertThat(workbook.getSheetAt(0).getRow(1).getCell(2)).isNull();
+            assertThat(workbook.getSheetAt(1).getRow(1).getCell(2)).isNull();
         }
         commitAfterPreview(token, semester, grade, exported, null).then().statusCode(200)
                 .body("rows[0].action", equalTo("UNCHANGED"))
@@ -273,6 +276,161 @@ class TeachingMatrixIntegrationTest extends ApiIntegrationTest {
         }
         assertEmptyBusinessTables();
         assertThat(count("rule_group_member")).isZero();
+    }
+
+    @Test
+    void dualSheetImportDetectsPlaceholderSupportsBothPathsAndBatchReplaces() throws IOException {
+        String token = adminToken();
+        long semester = TestData.semester(token);
+        long grade8 = TestData.grade(token, semester, "八年级");
+        long grade9 = TestData.grade(token, semester, "九年级");
+        long realTeacherId = TestData.teacher(token, "陈真名");
+
+        byte[] dualWorkbook = dualSheetWithPlaceholder();
+        upload(token, "preview", semester, grade8, dualWorkbook, null).then().statusCode(200)
+                .body("errors", hasSize(0))
+                .body("previewKey", equalTo(null))
+                .body("suspectedPlaceholders", hasSize(1))
+                .body("suspectedPlaceholders[0].rawName", equalTo("信息技术"))
+                .body("suspectedPlaceholders[0].classCount", equalTo(2))
+                .body("teachers.find { it.name == '尤海秋' }.placeholder", equalTo(false));
+
+        upload(token, "commit", semester, grade8, dualWorkbook, null).then().statusCode(400);
+        assertThat(count("assignment")).isZero();
+
+        String keepOptions = """
+                {"teacherResolutions":{"信息技术":{"action":"KEEP_AS_PLACEHOLDER"}}}
+                """;
+        commitAfterPreview(token, semester, grade8, dualWorkbook, keepOptions).then().statusCode(200)
+                .body("summary.assignments.created", equalTo(4));
+
+        long placeholderId = as(token).when().get("/api/teachers").then().statusCode(200)
+                .extract().jsonPath().getLong("find { it.name == '信息技术' }.id");
+        assertThat(as(token).when().get("/api/teachers").then().statusCode(200)
+                .extract().jsonPath().getBoolean("find { it.id == " + placeholderId + " }.placeholder"))
+                .isTrue();
+
+        byte[] exported = download(token, semester, grade8, "export");
+        upload(token, "preview", semester, grade8, exported, keepOptions).then().statusCode(200)
+                .body("errors", hasSize(0))
+                .body("rows.action", everyItem(equalTo("UNCHANGED")))
+                .body("summary.assignments.unchanged", equalTo(4));
+
+        // Also create an assignment in grade9 pointing to the same placeholder teacher to verify grade filtering.
+        long g9Class = TestData.adminClass(token, semester, grade9, "九（1）班");
+        long infoCourseId = as(token).when().get("/api/courses").then().statusCode(200)
+                .extract().jsonPath().getLong("find { it.name == '信息科技' }.id");
+        as(token).queryParam("semesterId", semester)
+                .body(Map.of("classId", g9Class, "courseId", infoCourseId,
+                        "teacherId", placeholderId, "weeklyLessons", 1))
+                .when().post("/api/assignments").then().statusCode(200);
+
+        // Auth & parameter validation checks on /api/teaching-matrix/replace-placeholder
+        io.restassured.RestAssured.given().contentType("application/json")
+                .body(Map.of("semesterId", semester, "placeholderTeacherId", placeholderId, "targetTeacherId", realTeacherId))
+                .when().post("/api/teaching-matrix/replace-placeholder").then().statusCode(401);
+
+        long readerTeacher = TestData.teacher(token, "普通教师甲");
+        as(token).body(Map.of("username", "matrix_teacher_user", "displayName", "普通教师甲",
+                        "password", "testpassword123", "roleCodes", List.of("teacher"), "teacherId", readerTeacher))
+                .when().post("/api/users").then().statusCode(200);
+        String teacherToken = login("matrix_teacher_user", "testpassword123");
+        as(teacherToken).body(Map.of("semesterId", semester, "placeholderTeacherId", placeholderId, "targetTeacherId", realTeacherId))
+                .when().post("/api/teaching-matrix/replace-placeholder").then().statusCode(403);
+
+        as(token).body(Map.of("semesterId", semester, "placeholderTeacherId", placeholderId, "targetTeacherId", placeholderId))
+                .when().post("/api/teaching-matrix/replace-placeholder").then().statusCode(400);
+        as(token).body(Map.of("semesterId", semester, "placeholderTeacherId", placeholderId, "targetTeacherId", 999999L))
+                .when().post("/api/teaching-matrix/replace-placeholder").then().statusCode(400);
+
+        long disabledTeacher = TestData.teacher(token, "停用教师");
+        as(token).when().post("/api/teachers/" + disabledTeacher + "/disable").then().statusCode(200);
+        as(token).body(Map.of("semesterId", semester, "placeholderTeacherId", placeholderId, "targetTeacherId", disabledTeacher))
+                .when().post("/api/teaching-matrix/replace-placeholder").then().statusCode(400);
+
+        // Grade-scoped replacement updates only grade8 (2 assignments), leaving grade9 untouched.
+        as(token).body(Map.of("semesterId", semester, "gradeId", grade8,
+                        "placeholderTeacherId", placeholderId, "targetTeacherId", realTeacherId))
+                .when().post("/api/teaching-matrix/replace-placeholder").then().statusCode(200)
+                .body("updatedCount", equalTo(2));
+
+        assertThat(jdbc.queryForObject(
+                "select count(*) from assignment where semester_id = ? and teacher_id = ? and deleted_at is null",
+                Integer.class, semester, placeholderId)).isEqualTo(1);
+        assertThat(jdbc.queryForObject(
+                "select count(*) from assignment where semester_id = ? and teacher_id = ? and deleted_at is null",
+                Integer.class, semester, realTeacherId)).isEqualTo(2);
+        assertThat(jdbc.queryForObject(
+                "select count(*) from audit_log where action = 'ASSIGNMENT_BATCH_REPLACE' and success_rows = 2",
+                Integer.class)).isOne();
+
+        // Semester-wide replacement updates the remaining grade9 assignment.
+        as(token).body(Map.of("semesterId", semester,
+                        "placeholderTeacherId", placeholderId, "targetTeacherId", realTeacherId))
+                .when().post("/api/teaching-matrix/replace-placeholder").then().statusCode(200)
+                .body("updatedCount", equalTo(1));
+        assertThat(jdbc.queryForObject(
+                "select count(*) from assignment where semester_id = ? and teacher_id = ? and deleted_at is null",
+                Integer.class, semester, realTeacherId)).isEqualTo(3);
+
+        // Also verify REPLACE_NEW in preview/commit path on a fresh grade.
+        long grade7 = TestData.grade(token, semester, "七年级");
+        String replaceNewOptions = """
+                {"teacherResolutions":{"信息技术":{"action":"REPLACE_NEW","teacherName":"林信息"}}}
+                """;
+        commitAfterPreview(token, semester, grade7, dualWorkbook, replaceNewOptions).then().statusCode(200)
+                .body("summary.assignments.created", equalTo(4));
+        assertThat(as(token).when().get("/api/teachers").then().statusCode(200)
+                .extract().jsonPath().getBoolean("find { it.name == '林信息' }.placeholder"))
+                .isFalse();
+    }
+
+    private byte[] dualSheetWithPlaceholder() throws IOException {
+        try (var workbook = new org.apache.poi.xssf.usermodel.XSSFWorkbook();
+             var out = new java.io.ByteArrayOutputStream()) {
+            var hSheet = workbook.createSheet("各科课时统计");
+            hSheet.createRow(0).createCell(0).setCellValue("2025学年第一学期 各科周课时统计");
+            hSheet.addMergedRegion(new org.apache.poi.ss.util.CellRangeAddress(0, 0, 0, 3));
+            var hHead = hSheet.createRow(1);
+            hHead.createCell(0).setCellValue("班级");
+            hHead.createCell(1).setCellValue("音乐");
+            hHead.createCell(2).setCellValue("信息科技");
+            hHead.createCell(3).setCellValue("每周总节数");
+            var h1 = hSheet.createRow(2);
+            h1.createCell(0).setCellValue("1");
+            h1.createCell(1).setCellValue(1);
+            h1.createCell(2).setCellValue(1);
+            h1.createCell(3).setCellValue(2);
+            var h2 = hSheet.createRow(3);
+            h2.createCell(0).setCellValue("2");
+            h2.createCell(1).setCellValue(2);
+            h2.createCell(2).setCellValue(1);
+            h2.createCell(3).setCellValue(3);
+            var hTotal = hSheet.createRow(4);
+            hTotal.createCell(0).setCellValue("合计");
+            hTotal.createCell(1).setCellValue(3);
+            hTotal.createCell(2).setCellValue(2);
+            hTotal.createCell(3).setCellValue(5);
+
+            var tSheet = workbook.createSheet("各班级教师任课表");
+            var tHead = tSheet.createRow(0);
+            tHead.createCell(0).setCellValue("班级");
+            tHead.createCell(1).setCellValue("人数");
+            tHead.createCell(2).setCellValue("音乐");
+            tHead.createCell(3).setCellValue("信息科技");
+            var t1 = tSheet.createRow(1);
+            t1.createCell(0).setCellValue("1");
+            t1.createCell(1).setCellValue("42");
+            t1.createCell(2).setCellValue("尤海秋");
+            t1.createCell(3).setCellValue("信息技术");
+            var t2 = tSheet.createRow(2);
+            t2.createCell(0).setCellValue("2");
+            t2.createCell(1).setCellValue("40");
+            t2.createCell(2).setCellValue("尤海秋");
+            t2.createCell(3).setCellValue("信息技术");
+            workbook.write(out);
+            return out.toByteArray();
+        }
     }
 
     private long classWithHeadTeacher(String token, long semester, long grade, long teacher) {
