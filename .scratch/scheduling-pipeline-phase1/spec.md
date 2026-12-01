@@ -1,6 +1,6 @@
 # 第 1 期：可视化排课流程总控台、导航减法与双工作表任课表
 
-Status: ready-for-agent
+Status: done
 日期：2026-12-01
 参考：[术语表](../../GLOSSARY.md)、[ADR-0040](../../docs/adr/0040-scheduling-pipeline-dual-sheet-and-rule-primitives.md)、[ADR-0038](../../docs/adr/0038-course-weekly-hours-and-teaching-matrix.md)、[ADR-0039](../../docs/adr/0039-course-fixed-slot-fixed-activity-and-ai-grounding.md)
 

@@ -4,7 +4,7 @@
 
 **Blocked by:** 02
 
-**Status:** in-progress
+**Status:** done
 
 参考：[正式规格](../spec.md)、[ADR-0040](../../../docs/adr/0040-scheduling-pipeline-dual-sheet-and-rule-primitives.md)
 
@@ -20,9 +20,9 @@
 
 ## Acceptance criteria
 
-- [ ] 侧栏导航精简为「排课主流程」（排课流程 `/`、课表工作台 `/workbench`、排课规则 `/rules`、调代课 `/substitution`）与「数据与系统」（数据管理 `/data`、设置 `/settings`）两组；一级菜单不再出现「AI 助手」；「设置」二级页签新增「AI 配置」（`/settings/ai`）并整合 `AiSettingsCard` 与供应商/模型配置，通用设置页不再重复展示 AI 开关；旧书签 `/ai` 自动重定向至 `/settings/ai`。
-- [ ] 「数据管理」顶部页签完成两项减法：① 持 `assignment:manage` 权限时「排课输入」仅显示「任课表」（`/data/teaching-matrix`），原列表页收拢为任课表工具栏「列表视图」按钮，授课任务页提供「返回任课表」按钮，且仅持 `assignment:view:own` 的普通教师仍只看到「授课任务」；② 「导入配方」从顶部主标签移除，收拢至「数据导入」页头部右侧「管理导入配方」次要入口；`/data/assignments` 与 `/data/recipes` 直达路由均保持可用。
-- [ ] 旧引导彻底清空：`/onboarding` 路由重定向至 `/`；删除设置页中的「初始化向导」（`#wizard-reenter`）与「新手教程」（`#tour-reopen`）两张卡片；登录进入 `/` 或 `/workbench` 不再自动弹出新手教程遮罩。
-- [ ] 设置中心通用设置新增「排课流程展示样式」单选（`节点连线流程图（默认）` / `横向流水线步进`），读写 `ui.pipeline.layout` 设置项并即时同步到共享 `usePipelineStore`；首页不新增多余布局切换按钮。
-- [ ] 顶部常驻返航条 `PipelineContextBar.vue` 仅对具备排课/数据/规则管理权限的用户在非 `/` 路由时展示，提供「◀ 返回排课流程」按钮与 4 阶段红/黄/绿状态点，点击阶段或返回按钮可顺滑回跳 `/`；对普通任课教师隐藏。
-- [ ] 全部改动 SFC 均不超过 600 行，遵循 `CODING_STANDARDS.md` 权限与相邻 `<el-tag>` 规范；Vitest 单元测试（含导航、路由重定向、设置页签与权限矩阵）及 `eslint --max-warnings 0`、`vue-tsc -b && vite build` 全部通过。
+- [x] 侧栏导航精简为「排课主流程」（排课流程 `/`、课表工作台 `/workbench`、排课规则 `/rules`、调代课 `/substitution`）与「数据与系统」（数据管理 `/data`、设置 `/settings`）两组；一级菜单不再出现「AI 助手」；「设置」二级页签新增「AI 配置」（`/settings/ai`）并整合 `AiSettingsCard` 与供应商/模型配置，通用设置页不再重复展示 AI 开关；旧书签 `/ai` 自动重定向至 `/settings/ai`。
+- [x] 「数据管理」顶部页签完成两项减法：① 持 `assignment:manage` 权限时「排课输入」仅显示「任课表」（`/data/teaching-matrix`），原列表页收拢为任课表工具栏「列表视图」按钮，授课任务页提供「返回任课表」按钮，且仅持 `assignment:view:own` 的普通教师仍只看到「授课任务」；② 「导入配方」从顶部主标签移除，收拢至「数据导入」页头部右侧「管理导入配方」次要入口；`/data/assignments` 与 `/data/recipes` 直达路由均保持可用。
+- [x] 旧引导彻底清空：`/onboarding` 路由重定向至 `/`；删除设置页中的「初始化向导」（`#wizard-reenter`）与「新手教程」（`#tour-reopen`）两张卡片；登录进入 `/` 或 `/workbench` 不再自动弹出新手教程遮罩。
+- [x] 设置中心通用设置新增「排课流程展示样式」单选（`节点连线流程图（默认）` / `横向流水线步进`），读写 `ui.pipeline.layout` 设置项并即时同步到共享 `usePipelineStore`；首页不新增多余布局切换按钮。
+- [x] 顶部常驻返航条 `PipelineContextBar.vue` 仅对具备排课/数据/规则管理权限的用户在非 `/` 路由时展示，提供「◀ 返回排课流程」按钮与 4 阶段红/黄/绿状态点，点击阶段或返回按钮可顺滑回跳 `/`；对普通任课教师隐藏。
+- [x] 全部改动 SFC 均不超过 600 行，遵循 `CODING_STANDARDS.md` 权限与相邻 `<el-tag>` 规范；Vitest 单元测试（含导航、路由重定向、设置页签与权限矩阵）及 `eslint --max-warnings 0`、`vue-tsc -b && vite build` 全部通过。

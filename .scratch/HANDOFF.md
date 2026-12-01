@@ -1,10 +1,12 @@
 # 接手说明（HANDOFF）
 
-## 当前状态（2026-11-30）
+## 当前状态（2026-12-01）
 
-- 课程固排、固定活动占位与 AI 约束上下文锚定已完成开发与全量门禁验收，代码在分支 `feat/ai-constraint-grounding`，待合入 `main`。
+- **第 1 期「可视化排课流程总控台、导航减法与双工作表任课表」已完成开发、双轴 `/code-review` 与全量门禁验收**，代码在分支 `feat/scheduling-pipeline-phase1`，待合入 `main`。
+  - 正式规格与交付记录见 [scheduling-pipeline-phase1/spec.md](scheduling-pipeline-phase1/spec.md) 与 [06-e2e-regression-verification-map-and-acceptance.md](scheduling-pipeline-phase1/issues/06-e2e-regression-verification-map-and-acceptance.md#delivery-record)。按 `docs/agents/issue-tracker.md` 约定，实测数据集中保留在该交付记录，不在此重复。
+  - **迁移版本调整**：`main` 分支已占用 `V60~V67`，故本次占位教师布尔列增量迁移顺延命名为 `V68__teacher_placeholder_flag.sql`（数据库 Flyway 推进至 **v68**）；同时保留 `onboarding_progress` 数据表不做破坏性删表，设置中心布局开关 `ui.pipeline.layout` 零迁移复用 `app_setting`。
+- 课程固排、固定活动占位与 AI 约束上下文锚定已完成开发与全量门禁验收，已合入 `main`（`a5c15f48`）。
   - 正式规格与交付记录见 [ai-constraint-grounding/spec.md](ai-constraint-grounding/spec.md) 与 [06-golden-eval-corpus-and-acceptance.md](ai-constraint-grounding/issues/06-golden-eval-corpus-and-acceptance.md#delivery-record)。按 `docs/agents/issue-tracker.md` 约定，实测数据集中保留在该交付记录，不在此重复。
-  - 本次改动不新增 Flyway 迁移，数据库保持 v59，新增配置均存入 `constraint_entry.params_json`；`/api/timetable/class/{id}` 与 `/api/timetable/teacher/{id}` 维持原有数组响应契约，并新增只读 `GET /api/timetable/activity-blocks`。同时修复了下方 `substitution-approval.spec.ts` 的 toast strict-mode 偶发失败。
 - **第二波 UX 改造已合并 `main`（[PR #36](https://github.com/xue135792468-gif/paiban/pull/36)，合并提交 `5deccb1e`），尚未部署生产。**
 - 交付摘要与验收证据见 [qa-ux-wave2/spec.md](qa-ux-wave2/spec.md) 与 [qa-ux-wave2/acceptance-report.md](qa-ux-wave2/acceptance-report.md)（按 `docs/agents/issue-tracker.md` 约定，验收统计数字只在报告保留，不在此重复）。
 - **改动边界**：纯前端表示层与页面状态编排，未改后端求解器、数据库迁移（Flyway 保持 **v59**）或 REST 契约；整合时保留主分支的任课表、钉钉连接测试与通知发送记录。

@@ -4,7 +4,7 @@
 
 **Blocked by:** 01
 
-**Status:** in-progress
+**Status:** done
 
 参考：[正式规格](../spec.md)、[ADR-0040](../../../docs/adr/0040-scheduling-pipeline-dual-sheet-and-rule-primitives.md)
 
@@ -16,8 +16,8 @@
 
 ## Acceptance criteria
 
-- [ ] `TeachingMatrixImportDialog.vue` 支持上传双 Sheet 工作簿（并说明支持「课时统计 + 教师任课表」双表或既有单表），预演结果准确呈现各班单元格周课时、容量预警与阻断错误；双 Sheet 已提供完整周课时时无需手工重复填写课程默认课时。
-- [ ] 当预演返回 `suspectedPlaceholders` 时，由独立子组件 `PlaceholderResolutionPanel.vue` 展示黄色警示卡（列出占位名、涉及课程与班级数），对每项提供明确双路径操作：① 选择已有真实教师或输入新真实教师名批量替换；② 明确选择「按占位教师先导入（后续在任课表替换）」；未全部完成决策前「确认导入」保持禁用并提示原因，点击「更新预演」刷新 `previewKey` 后即可提交。
-- [ ] `TeachingMatrixView.vue` 在教师单元格上对 `placeholder === true` 的教师展示黄色「占位」角标，且当当前年级存在占位教师时在工具栏上方显示轻量黄灯提示条与「批量替换占位教师」按钮；点击打开 `ReplacePlaceholderDialog.vue` 选择真实教师后调用 `POST /api/teaching-matrix/replace-placeholder`，完成后刷新任课表并通知流程总控台状态刷新。
-- [ ] `TeachingMatrixView.vue` 支持读取路由查询参数 `?semesterId=&gradeId=&classId=&highlightTeacherId=` 自动切换对应学期与年级、高亮定位目标行政班行或占位教师单元格，支撑从排课流程总控台一键直达修复。
-- [ ] 全部涉及 SFC（`TeachingMatrixImportDialog.vue`、`TeachingMatrixView.vue` 及新增子组件）均不超过 600 行；Vitest 单测与 Playwright E2E（覆盖双 Sheet 上传、路径 1 预演期替换真实教师、路径 2 按占位导入后在任课表一键批量替换）全部通过。
+- [x] `TeachingMatrixImportDialog.vue` 支持上传双 Sheet 工作簿（并说明支持「课时统计 + 教师任课表」双表或既有单表），预演结果准确呈现各班单元格周课时、容量预警与阻断错误；双 Sheet 已提供完整周课时时无需手工重复填写课程默认课时。
+- [x] 当预演返回 `suspectedPlaceholders` 时，由独立子组件 `PlaceholderResolutionPanel.vue` 展示黄色警示卡（列出占位名、涉及课程与班级数），对每项提供明确双路径操作：① 选择已有真实教师或输入新真实教师名批量替换；② 明确选择「按占位教师先导入（后续在任课表替换）」；未全部完成决策前「确认导入」保持禁用并提示原因，点击「更新预演」刷新 `previewKey` 后即可提交。
+- [x] `TeachingMatrixView.vue` 在教师单元格上对 `placeholder === true` 的教师展示黄色「占位」角标，且当当前年级存在占位教师时在工具栏上方显示轻量黄灯提示条与「批量替换占位教师」按钮；点击打开 `ReplacePlaceholderDialog.vue` 选择真实教师后调用 `POST /api/teaching-matrix/replace-placeholder`，完成后刷新任课表并通知流程总控台状态刷新。
+- [x] `TeachingMatrixView.vue` 支持读取路由查询参数 `?semesterId=&gradeId=&classId=&highlightTeacherId=` 自动切换对应学期与年级、高亮定位目标行政班行或占位教师单元格，支撑从排课流程总控台一键直达修复。
+- [x] 全部涉及 SFC（`TeachingMatrixImportDialog.vue`、`TeachingMatrixView.vue` 及新增子组件）均不超过 600 行；Vitest 单测与 Playwright E2E（覆盖双 Sheet 上传、路径 1 预演期替换真实教师、路径 2 按占位导入后在任课表一键批量替换）全部通过。
