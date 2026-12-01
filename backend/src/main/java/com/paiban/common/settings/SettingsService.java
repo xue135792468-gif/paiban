@@ -36,6 +36,7 @@ public class SettingsService {
     public static final String AI_SUBSTITUTE_RECOMMENDATION = "ai.features.substitute-recommendation";
     public static final String AI_NATURAL_LANGUAGE_CONSTRAINTS = "ai.features.natural-language-constraints";
     public static final String AI_IMPORT_CONFIDENCE_THRESHOLD = "ai.import.confidence-threshold";
+    public static final String UI_PIPELINE_LAYOUT = "ui.pipeline.layout";
 
     private final AppSettingRepository repository;
 
@@ -203,6 +204,12 @@ public class SettingsService {
         }
     }
 
+    /** Homepage scheduling pipeline layout: flowchart (default) | stepper. */
+    public String uiPipelineLayout() {
+        String value = get(UI_PIPELINE_LAYOUT, "flowchart");
+        return "stepper".equals(value) ? "stepper" : "flowchart";
+    }
+
     @Transactional
     public void put(String key, String value) {
         AppSetting setting = repository.findById(key).orElseGet(() -> new AppSetting(key, value));
@@ -239,6 +246,7 @@ public class SettingsService {
         values.put(AI_SUBSTITUTE_RECOMMENDATION, String.valueOf(aiSubstituteRecommendation()));
         values.put(AI_NATURAL_LANGUAGE_CONSTRAINTS, String.valueOf(aiNaturalLanguageConstraints()));
         values.put(AI_IMPORT_CONFIDENCE_THRESHOLD, String.valueOf(aiImportConfidenceThreshold()));
+        values.put(UI_PIPELINE_LAYOUT, uiPipelineLayout());
         return values;
     }
 }

@@ -126,10 +126,11 @@ class SettingsOnboardingIntegrationTest extends ApiIntegrationTest {
     }
 
     @Test
-    void onboardingStatusListsSetupHints() {
+    void onboardingStatusListsSetupHintsAndNeverShowsLegacyWizard() {
         String token = adminToken();
         as(token).when().get("/api/onboarding/status")
                 .then().statusCode(200)
+                .body("showWizard", equalTo(false))
                 // The room hint was removed with the room model (ticket 02); 8 hints remain.
                 .body("hints", hasSize(8))
                 .body("hints.key", hasItem("semester"))

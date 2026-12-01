@@ -18,4 +18,44 @@ public final class OnboardingDtos {
 
     public record StatusDto(boolean showWizard, boolean skipped, boolean hasProgress,
                             List<HintDto> hints) {}
+
+    public record SemesterOptionDto(Long id, String name, boolean current) {}
+
+    public record PipelineActionDto(String label, String route, boolean disabled, String disabledReason) {}
+
+    public record PipelineDiagnosticDto(
+            String code,
+            String severity,
+            String title,
+            String message,
+            String actionLabel,
+            String actionRoute,
+            Map<String, Object> metadata) {}
+
+    public record PipelineSubNodeDto(
+            String key,
+            String title,
+            String status,
+            String summary,
+            String actionLabel,
+            String actionRoute) {}
+
+    public record PipelineStageDto(
+            String key,
+            String title,
+            String description,
+            String status,
+            String summary,
+            Map<String, Object> metrics,
+            List<PipelineSubNodeDto> subNodes,
+            List<PipelineDiagnosticDto> diagnostics,
+            PipelineActionDto primaryAction) {}
+
+    public record PipelineDto(
+            Long semesterId,
+            String semesterName,
+            List<SemesterOptionDto> semesters,
+            String overallStatus,
+            List<PipelineStageDto> stages,
+            PipelineActionDto nextAction) {}
 }
