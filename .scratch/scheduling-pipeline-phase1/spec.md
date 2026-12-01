@@ -30,7 +30,7 @@ Status: ready-for-agent
 
 3. **双工作表标准任课表（`DualSheetTeachingMatrix`）与占位教师（`PlaceholderTeacher`）双路径。**
    - 扩展 `TeachingMatrixWorkbook` 与 `TeachingMatrixPlanner`：将「Sheet 1《各科课时统计》+ Sheet 2《各班级教师任课表》」定为标准模板（下载模板与导出均产出该双 Sheet 结构），自动跳过顶部合并标题行、末行「合计/总计」及「每周总节数」等汇总列，按「行政班 × 课程」联合解析每班每科周课时与任课教师，同时保持对既有单 Sheet 任课表的 100% 向后兼容。
-   - 新增非破坏性增量迁移 `V60__teacher_placeholder_flag.sql`（`teacher.placeholder BOOLEAN NOT NULL DEFAULT FALSE`），为「占位教师」提供确定性持久化标识。
+   - 新增非破坏性增量迁移 `V68__teacher_placeholder_flag.sql`（`teacher.placeholder BOOLEAN NOT NULL DEFAULT FALSE`，`V60..V67` 已在 `main` 占用），为「占位教师」提供确定性持久化标识。
    - 导入预演阶段确定性识别疑似学科/岗位占位名（如「信息技术」），标黄提醒并提供双路径：① 预演页当场批量指定已有真实教师或新建真实教师名；② 允许勾选按「占位教师」先导入参与排课，落库后在任课表显示黄灯徽章并在排课流程总控台持续挂黄灯提醒，且支持在任课表页一键批量替换为真实教师。
 
 ## Domain terms
@@ -61,7 +61,7 @@ Status: ready-for-agent
 
 ### 1. 数据模型与配置契约
 
-- **增量迁移 `V60__teacher_placeholder_flag.sql`（仅新增可空安全布尔列，严格双向门）**：
+- **增量迁移 `V68__teacher_placeholder_flag.sql`（仅新增可空安全布尔列，严格双向门；`V60..V67` 已在 `main` 占用）**：
   - `ALTER TABLE teacher ADD COLUMN placeholder BOOLEAN NOT NULL DEFAULT FALSE;`
   - `Teacher` 实体新增 `private boolean placeholder = false;`；`FoundationDtos.TeacherDto` 与 `SaveTeacherRequest` 补齐只读/可选 `placeholder` 字段（默认 `false`，保持既有调用方兼容）。
   - 既有教师全量默认为 `false`；仅当任课表导入时用户明确选择「按占位教师先导入」新建教师时置为 `true`。将占位教师在教师管理编辑为真实教师或通过批量替换清零引用后，对应警告自动消除。

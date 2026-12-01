@@ -139,6 +139,9 @@ public class FoundationService {
         if (request.active() != null) {
             teacher.setActive(request.active());
         }
+        if (request.placeholder() != null) {
+            teacher.setPlaceholder(request.placeholder());
+        }
     }
 
     // ---------- courses ----------
@@ -412,7 +415,7 @@ public class FoundationService {
         return new TeacherDto(
                 teacher.getId(), teacher.getName(), teacher.getEmployeeNo(), teacher.getPhone(),
                 teacher.getEmail(), teacher.getSubject(), teacher.isActive(),
-                teacher.getDingtalkUserId(), bindingStatus(teacher));
+                teacher.getDingtalkUserId(), bindingStatus(teacher), teacher.isPlaceholder());
     }
 
     private static String bindingStatus(Teacher teacher) {
