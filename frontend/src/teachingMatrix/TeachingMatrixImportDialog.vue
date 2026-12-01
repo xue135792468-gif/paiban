@@ -10,7 +10,9 @@
       </label>
       <el-button v-if="!report" :disabled="!file" :loading="busy" @click="run('preview')">预演</el-button>
     </div>
-    <p class="target">导入到 {{ target }}</p>
+    <p class="target">
+      导入到 {{ target }} · 支持「各科课时统计 + 各班级教师任课表」双工作表及既有单工作表 Excel
+    </p>
     <el-alert v-if="error" :title="error" type="error" :closable="false" show-icon />
     <template v-if="report">
       <ul v-if="report.errors.length" class="issues" aria-label="阻断错误">
@@ -23,6 +25,13 @@
           第 {{ warning.row }} 行 {{ warning.className }}每周需 {{ warning.requested }} 节，作息只有 {{ warning.available }} 节。
         </li>
       </ul>
+      <PlaceholderResolutionPanel
+        v-if="report.suspectedPlaceholders?.length"
+        v-model="teacherResolutions"
+        :placeholders="report.suspectedPlaceholders"
+        :teachers="teachers"
+        :disabled="busy"
+      />
 
       <div class="summary" aria-label="导入统计">
         <span v-for="[key, label] in entities" :key="key">
@@ -35,6 +44,15 @@
         <ul>
           <li v-for="teacher in report.teachers" :key="teacher.name">
             {{ teacher.name }} · {{ actionLabel[teacher.action] }}
+            <el-tag
+              v-if="teacher.placeholder"
+              :key="`ph-tag-${teacher.name}`"
+              type="warning"
+              size="small"
+              disable-transitions
+            >
+              占位
+            </el-tag>
           </li>
         </ul>
       </details>
@@ -89,6 +107,7 @@
       </div>
     </template>
     <template #footer>
+      <span v-if="placeholderHint" class="footer-hint">{{ placeholderHint }}</span>
       <el-button :disabled="busy" @click="$emit('close')">取消</el-button>
       <el-button v-if="report" :disabled="!dirty || !validHours" :loading="busy" @click="run('preview')">更新预演</el-button>
       <el-button type="primary" :disabled="!canCommit" :loading="busy" @click="run('commit')">确认导入</el-button>
@@ -100,9 +119,21 @@
 import { computed, ref } from 'vue'
 import { ElMessage } from 'element-plus'
 import { serverMessage } from '@/api/errors'
-import { actionLabel, requestMatrixImport, type MatrixContext, type MatrixOptions, type MatrixReport } from './importApi'
+import PlaceholderResolutionPanel from './PlaceholderResolutionPanel.vue'
+import {
+  actionLabel,
+  requestMatrixImport,
+  type MatrixContext,
+  type MatrixOptions,
+  type MatrixReport,
+  type TeacherResolution,
+} from './importApi'
+import type { TeacherOption } from './matrix'
 
-const props = defineProps<{ context: MatrixContext; target: string }>()
+const props = withDefaults(
+  defineProps<{ context: MatrixContext; target: string; teachers?: TeacherOption[] }>(),
+  { teachers: () => [] },
+)
 const emit = defineEmits<{ close: []; imported: [] }>()
 const file = ref<File>()
 const busy = ref(false)
@@ -110,6 +141,7 @@ const error = ref('')
 const report = ref<MatrixReport>()
 const overrides = ref<Record<string, string>>({})
 const saveAsDefaults = ref(false)
+const teacherResolutions = ref<Record<string, TeacherResolution>>({})
 const lastPreview = ref('')
 const entities = [
   ['classes', '行政班'], ['teachers', '教师'], ['courses', '课程'], ['assignments', '授课任务'],
@@ -119,13 +151,26 @@ function isValidHours(hours?: string) {
   return !hours || /^(?:[1-9]|1[0-9]|20)$/.test(hours)
 }
 const validHours = computed(() => Object.values(overrides.value).every(isValidHours))
+const hasUnresolvedPlaceholders = computed(
+  () => (report.value?.suspectedPlaceholders ?? []).some((item) => !item.resolved),
+)
 const options = computed<MatrixOptions>(() => ({
   weeklyHours: Object.fromEntries(Object.entries(overrides.value)
     .filter(([, hours]) => hours).map(([course, hours]) => [course, Number(hours)])),
   saveAsDefaults: saveAsDefaults.value,
+  teacherResolutions: teacherResolutions.value,
 }))
 const dirty = computed(() => JSON.stringify(options.value) !== lastPreview.value)
-const canCommit = computed(() => Boolean(report.value?.previewKey) && !dirty.value && validHours.value && !busy.value)
+const canCommit = computed(
+  () => Boolean(report.value?.previewKey) && !dirty.value && validHours.value && !hasUnresolvedPlaceholders.value && !busy.value,
+)
+const placeholderHint = computed(() => {
+  if (!report.value?.suspectedPlaceholders?.length) return ''
+  if (hasUnresolvedPlaceholders.value || dirty.value) {
+    return '请先处理疑似占位教师并点击「更新预演」后再确认导入'
+  }
+  return ''
+})
 
 function selectFile(event: Event) {
   file.value = (event.target as HTMLInputElement).files?.[0]
@@ -133,6 +178,7 @@ function selectFile(event: Event) {
   error.value = ''
   overrides.value = Object.create(null) as Record<string, string>
   saveAsDefaults.value = false
+  teacherResolutions.value = {}
   lastPreview.value = ''
 }
 
@@ -174,6 +220,7 @@ async function run(phase: 'preview' | 'commit') {
 .summary strong { display: block; }
 .issues { color: var(--el-color-danger-dark-2); }
 .warnings { color: var(--el-color-warning-dark-2); }
+.footer-hint { margin-right: auto; font-size: 12px; color: var(--el-color-warning-dark-2); }
 .table-scroll { overflow: auto; margin-top: 12px; }
 .preview-rows { max-height: 280px; }
 table { width: 100%; border-collapse: collapse; }
