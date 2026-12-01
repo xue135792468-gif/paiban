@@ -1,3 +1,10 @@
+export interface TeacherOption {
+  id: number
+  name: string
+  subject?: string | null
+  placeholder?: boolean
+}
+
 export interface MatrixClass {
   id: number
   name: string
@@ -53,4 +60,25 @@ export function buildTeachingMatrix(
       })),
     })),
   }
+}
+
+export function extractPlaceholderTeachers(
+  rows: { cells: MatrixCell[] }[],
+  teachers: TeacherOption[],
+): TeacherOption[] {
+  const placeholderById = new Map(
+    teachers.filter((teacher) => teacher.placeholder).map((teacher) => [teacher.id, teacher]),
+  )
+  const found = new Map<number, TeacherOption>()
+  for (const row of rows) {
+    for (const cell of row.cells) {
+      const teacherId = cell.assignment?.teacherId
+      if (teacherId != null && placeholderById.has(teacherId) && !found.has(teacherId)) {
+        found.set(teacherId, placeholderById.get(teacherId)!)
+      }
+    }
+  }
+  return Array.from(found.values()).sort(
+    (first, second) => byName.compare(first.name, second.name) || first.id - second.id,
+  )
 }
