@@ -20,7 +20,7 @@
       <h3>尚未配置 AI 供应商</h3>
       <p>配置大模型后可自动识别多工作表工作簿、乱序名单或拍照图片；当前可直接使用手动选列导入。</p>
       <div class="actions">
-        <el-button type="primary" @click="router.push('/ai')">去 AI 助手配置</el-button>
+        <el-button type="primary" @click="router.push('/settings/ai')">去 AI 配置</el-button>
         <el-button data-testid="back-to-manual" @click="setMode('manual')">返回手动导入</el-button>
       </div>
     </el-card>

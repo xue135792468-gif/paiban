@@ -32,7 +32,7 @@ const mainChildren = (routes.find((route) => route.path === '/')?.children ??
   []) as RouteRecordRaw[]
 
 describe('product trim routing', () => {
-  it('keeps seven top-level pages in the agreed order', () => {
+  it('keeps six top-level pages in the agreed order and redirects legacy /ai', () => {
     expect(mainChildren.slice(0, 7).map((route) => route.path)).toEqual([
       '',
       'workbench',
@@ -56,11 +56,10 @@ describe('product trim routing', () => {
     expect(rules.meta?.title).toBe('排课规则')
 
     const ai = mainChildren[5]
-    expect(ai.name).toBe('ai-providers')
-    expect(ai.meta?.title).toBe('AI 助手')
+    expect(ai.redirect).toBe('/settings/ai')
 
     expect(mainChildren[0].name).toBe('home')
-    expect(mainChildren[0].meta?.title).toBe('总览')
+    expect(mainChildren[0].meta?.title).toBe('排课流程')
   })
 
   it('exposes the sub pages under their top-level layouts', async () => {
@@ -91,16 +90,18 @@ describe('product trim routing', () => {
     expect(data.find((route) => route.name === 'teaching-matrix')?.meta?.permission).toBe('assignment:manage')
 
     const settings = mainChildren[6].children ?? []
-    // 票 03 adds the 7-day recycle bin; 票 02 adds the account audit page.
     expect(settings.map((route) => route.path)).toEqual([
       'general',
+      'ai',
       'users',
       'account-audit',
       'recycle-bin',
     ])
+    expect(settings[1].name).toBe('settings-ai')
+    expect(settings[1].meta?.permission).toBe('settings:manage')
     // 账号审计入口只对持有 audit:view:account 的账号开放。
-    expect(settings[2].name).toBe('account-audit')
-    expect(settings[2].meta?.permission).toBe('audit:view:account')
+    expect(settings[3].name).toBe('account-audit')
+    expect(settings[3].meta?.permission).toBe('audit:view:account')
   })
 
   it('redirects every legacy entry to its new home', async () => {
@@ -121,7 +122,9 @@ describe('product trim routing', () => {
       ['/substitutions?requestId=9', '/substitution/requests?requestId=9'],
       ['/substitutions/workbench', '/substitution'],
       ['/admin/constraints', '/rules'],
-      ['/admin/ai-providers', '/ai'],
+      ['/ai', '/settings/ai'],
+      ['/admin/ai-providers', '/settings/ai'],
+      ['/onboarding', '/'],
       ['/admin/settings', '/settings/general'],
       ['/admin/users', '/settings/users'],
     ]
@@ -139,7 +142,6 @@ describe('product trim routing', () => {
     for (const path of [
       '/help',
       '/help/foundation',
-      '/onboarding',
       '/login',
       '/403',
     ]) {
@@ -167,7 +169,7 @@ describe('product trim routing', () => {
     const cases: Array<[string[], string]> = [
       [['semester:manage'], '/data/semesters'],
       [['foundation:manage'], '/data/teachers'],
-      [['assignment:manage'], '/data/assignments'],
+      [['assignment:manage'], '/data/teaching-matrix'],
       [['assignment:view:own'], '/data/assignments'],
       [[], '/403'],
     ]

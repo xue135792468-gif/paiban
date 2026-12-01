@@ -8,6 +8,7 @@
     </div>
 
     <SchoolInfoCard v-model="form" />
+    <PipelineLayoutCard v-model="form" />
     <SubstitutionPolicyCard v-model="form" />
     <NotificationDeliveryLogsCard v-if="canViewDeliveryLogs" />
 
@@ -75,46 +76,20 @@
         @confirm="confirmSync"
       />
     </el-card>
-
-    <AiSettingsCard v-model="form" />
-
-    <el-card id="tour-reopen" shadow="never">
-      <template #header><span class="card-title">新手教程</span></template>
-      <div class="ai-row">
-        <div>
-          <div class="ai-name">重新查看新手教程</div>
-          <div class="hint">重新播放首次登录时的界面引导，介绍基础数据、排课、调代与课表入口。</div>
-        </div>
-        <el-button plain @click="reopenTour">重新查看新手教程</el-button>
-      </div>
-    </el-card>
-
-    <el-card id="wizard-reenter" shadow="never">
-      <template #header><span class="card-title">初始化向导</span></template>
-      <div class="ai-row">
-        <div>
-          <div class="ai-name">重新走一遍初始化步骤</div>
-          <div class="hint">按学期开学的顺序检查学校信息、作息、基础数据、授课任务与约束是否就绪。</div>
-        </div>
-        <el-button plain @click="router.push('/onboarding')">重新进入初始化向导</el-button>
-      </div>
-    </el-card>
   </div>
 </template>
 
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref } from 'vue'
 import { ElMessage } from 'element-plus'
-import { useRouter } from 'vue-router'
 import { DINGTALK_SYNC_TIMEOUT_MS, http } from '@/api/http'
 import SchoolInfoCard from '@/components/settings/SchoolInfoCard.vue'
-import AiSettingsCard from '@/components/settings/AiSettingsCard.vue'
+import PipelineLayoutCard from '@/components/settings/PipelineLayoutCard.vue'
 import NotificationDeliveryLogsCard from '@/components/settings/NotificationDeliveryLogsCard.vue'
 import SubstitutionPolicyCard from '@/components/settings/SubstitutionPolicyCard.vue'
 import DingTalkSyncPreview from '@/components/DingTalkSyncPreview.vue'
 import DingtalkConnectionProbe from '@/components/settings/DingtalkConnectionProbe.vue'
 import DingtalkIntegrationActions from '@/components/settings/DingtalkIntegrationActions.vue'
-import { resetTour, startTour } from '@/onboarding/tour'
 import { serverMessage } from '@/api/errors'
 import { useAuthStore } from '@/stores/auth'
 import { INTEGRATION_MANAGE_PERMISSION } from '@/constants/permissions'
@@ -145,16 +120,10 @@ const savingDingtalk = ref(false)
 const previewing = ref(false)
 const confirming = ref(false)
 const loadingLogs = ref(false)
-const router = useRouter()
 const auth = useAuthStore()
 
 const canManageIntegration = computed(() => auth.hasPermission(INTEGRATION_MANAGE_PERMISSION))
 const canViewDeliveryLogs = computed(() => auth.hasPermission('substitution:view'))
-
-function reopenTour() {
-  resetTour()
-  startTour('basic')
-}
 
 async function loadSettings() {
   const { data } = await http.get('/settings')

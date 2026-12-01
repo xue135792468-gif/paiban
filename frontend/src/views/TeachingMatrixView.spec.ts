@@ -1,5 +1,6 @@
 import { flushPromises, mount } from '@vue/test-utils'
 import ElementPlus from 'element-plus'
+import { createMemoryHistory, createRouter } from 'vue-router'
 import { expect, it, vi } from 'vitest'
 import TeachingMatrixView from './TeachingMatrixView.vue'
 
@@ -50,5 +51,36 @@ it('confirms the assignment impact and offers the exact deletion batch for immed
   await flushPromises()
   expect(http.post).toHaveBeenCalledWith('/recent-deletions/delete-30/restore')
   expect(wrapper.get(existing).text()).toContain('张老师')
+  wrapper.unmount()
+})
+
+it('provides a list-view button routing to /data/assignments', async () => {
+  http.get.mockImplementation(async (url: string) => {
+    if (url === '/semesters') return { data: [{ id: 1, name: '春季', active: true, current: true }] }
+    if (url === '/grades') return { data: [{ id: 2, name: '八年级', active: true }] }
+    return { data: [] }
+  })
+  const router = createRouter({
+    history: createMemoryHistory(),
+    routes: [
+      { path: '/data/teaching-matrix', component: TeachingMatrixView },
+      { path: '/data/assignments', component: { template: '<div />' } },
+    ],
+  })
+  await router.push('/data/teaching-matrix')
+  await router.isReady()
+
+  const wrapper = mount(TeachingMatrixView, { global: { plugins: [router, ElementPlus] } })
+  await flushPromises()
+
+  const listBtn = wrapper
+    .find('.matrix-actions')
+    .findAll('button')
+    .find((btn) => btn.text().includes('列表视图'))
+  expect(listBtn).toBeTruthy()
+  await listBtn!.trigger('click')
+  await flushPromises()
+
+  expect(router.currentRoute.value.path).toBe('/data/assignments')
   wrapper.unmount()
 })

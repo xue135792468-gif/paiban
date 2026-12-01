@@ -5,13 +5,6 @@
     </template>
     <div class="ai-row">
       <div>
-        <div class="ai-name">AI 供应商与模型管理</div>
-        <div class="hint">配置供应商与模型，并分配各 AI 任务使用的模型。</div>
-      </div>
-      <el-button plain @click="router.push('/ai')">去配置</el-button>
-    </div>
-    <div class="ai-row">
-      <div>
         <div class="ai-name">数据导入低置信度阈值</div>
         <div class="hint">低于该值的单元格在预览中标黄，默认 0.8</div>
       </div>
@@ -48,12 +41,10 @@
 
 <script setup lang="ts">
 import { computed } from 'vue'
-import { useRouter } from 'vue-router'
 import InfoTooltip from '@/components/InfoTooltip.vue'
 import { useSettingsSection } from './useSettingsSection'
 
 const form = defineModel<Record<string, string>>({ required: true })
-const router = useRouter()
 const confidenceThreshold = computed(() => Number(form.value['ai.import.confidence-threshold'] ?? 0.8))
 const { saving, save } = useSettingsSection(form, [
   'ai.import.confidence-threshold',

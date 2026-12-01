@@ -48,6 +48,7 @@
         </div>
       </el-header>
       <el-main ref="mainRef" class="main" data-testid="layout-main">
+        <PipelineContextBar />
         <router-view />
       </el-main>
     </el-container>
@@ -88,19 +89,22 @@
 </template>
 
 <script setup lang="ts">
-import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import type { ComponentPublicInstance } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { Menu, QuestionFilled } from '@element-plus/icons-vue'
 import MainNavigationMenu from '@/layouts/MainNavigationMenu.vue'
+import PipelineContextBar from '@/components/layout/PipelineContextBar.vue'
 import { HELP_GROUPS } from '@/help/docs'
 import { helpLink, type HelpSlug } from '@/help/links'
 import { MENU_GROUPS, visibleMenuGroups } from '@/layouts/navigation'
+import { canAccessSchedulingPipeline } from '@/constants/permissions'
 import { primaryRoleLabel } from '@/constants/roles'
 import { useAuthStore } from '@/stores/auth'
-import { hasSeenTour, startTour, type TourStage } from '@/onboarding/tour'
+import { usePipelineStore } from '@/stores/pipeline'
 
 const auth = useAuthStore()
+const pipelineStore = usePipelineStore()
 const route = useRoute()
 const router = useRouter()
 
@@ -151,35 +155,6 @@ function onCommand(command: string) {
   }
 }
 
-// The tour waits one layout frame so the sidebar menu has real geometry to highlight.
-const TOUR_DELAY_MS = 600
-let tourTimer: number | undefined
-
-function scheduleTour(stage: TourStage) {
-  if (!auth.isLoggedIn || !auth.hasPermission('onboarding:manage')) return
-  if (hasSeenTour(stage)) return
-  if (stage === 'basic' && route.path !== '/') return
-  if (stage === 'advanced' && (route.path !== '/workbench' || !hasSeenTour('basic'))) return
-
-  if (tourTimer) window.clearTimeout(tourTimer)
-  tourTimer = window.setTimeout(() => {
-    tourTimer = undefined
-    if (stage === 'basic' ? route.path !== '/' : route.path !== '/workbench') return
-    if (hasSeenTour(stage) || !auth.hasPermission('onboarding:manage')) return
-    startTour(stage)
-  }, TOUR_DELAY_MS)
-}
-
-// Basic tour on the home page; the advanced one the first time the workbench is opened.
-watch(
-  () => route.path,
-  (path) => {
-    if (path === '/') scheduleTour('basic')
-    else if (path === '/workbench') scheduleTour('advanced')
-  },
-  { immediate: true },
-)
-
 // 内容区的滚动容器：el-main 渲染出的真实 <main> 元素。
 const mainRef = ref<ComponentPublicInstance | null>(null)
 
@@ -207,10 +182,9 @@ watch(
 
 onMounted(() => {
   auth.refresh().catch(() => undefined)
-})
-
-onUnmounted(() => {
-  if (tourTimer) window.clearTimeout(tourTimer)
+  if (canAccessSchedulingPipeline((permission) => auth.hasPermission(permission))) {
+    void pipelineStore.loadLayout()
+  }
 })
 </script>
 

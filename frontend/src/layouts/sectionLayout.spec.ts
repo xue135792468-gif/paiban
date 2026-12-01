@@ -35,21 +35,21 @@ beforeEach(() => {
 })
 
 describe('设置页签跟随权限', () => {
-  it('教务管理员看不到账号页签', async () => {
+  it('教务管理员看不到账号页签，保留设置、AI 配置与最近删除', async () => {
     const wrapper = await mountLayout(SettingsLayout, ['settings:manage', 'foundation:manage'], '/settings/general')
     const labels = wrapper.findAll('.page-tab').map((tab) => tab.text())
-    expect(labels).toEqual(['设置', '最近删除'])
+    expect(labels).toEqual(['设置', 'AI 配置', '最近删除'])
     wrapper.unmount()
   })
 
-  it('超级管理员能看到账号页签', async () => {
+  it('超级管理员能看到设置、AI 配置、账号与最近删除页签', async () => {
     const wrapper = await mountLayout(
       SettingsLayout,
       ['settings:manage', 'foundation:manage', 'user:manage', 'integration:manage'],
       '/settings/general',
     )
     const labels = wrapper.findAll('.page-tab').map((tab) => tab.text())
-    expect(labels).toEqual(['设置', '账号', '最近删除'])
+    expect(labels).toEqual(['设置', 'AI 配置', '账号', '最近删除'])
     wrapper.unmount()
   })
 })

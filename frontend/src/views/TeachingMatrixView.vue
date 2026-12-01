@@ -14,6 +14,7 @@
         </el-select>
       </label>
       <div class="matrix-actions">
+        <el-button plain data-testid="matrix-list-view" @click="router?.push('/data/assignments')">列表视图</el-button>
         <el-button :disabled="!context" @click="openImport">导入</el-button>
         <el-button :disabled="!context" :loading="downloading === 'template'" @click="download('template')">下载模板</el-button>
         <el-button :disabled="!context" :loading="downloading === 'export'" @click="download('export')">导出</el-button>
@@ -88,6 +89,7 @@
 
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
+import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { http } from '@/api/http'
 import { serverMessage } from '@/api/errors'
@@ -105,6 +107,7 @@ interface CellSelection extends MatrixCell { semesterId: number; adminClass: Mat
 interface Deletion { id: number; label: string }
 interface PendingDeletion { id: string; label: string; restoring: boolean }
 
+const router = useRouter()
 const semesters = ref<Semester[]>([])
 const grades = ref<Grade[]>([])
 const teachers = ref<Option[]>([])

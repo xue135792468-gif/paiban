@@ -4,6 +4,7 @@ import { createMemoryHistory, createRouter } from 'vue-router'
 import { routes } from '@/router'
 import { authGuard } from '@/router/guard'
 import { resolveMenuPath, visibleMenuGroups, type PermissionReader } from '@/layouts/navigation'
+import { canAccessSchedulingPipeline } from '@/constants/permissions'
 import { useAuthStore } from '@/stores/auth'
 
 /**
@@ -92,8 +93,10 @@ describe('老师只有只读课表权限', () => {
     expect(await landingPermission('/workbench/drafts/1')).toBe('forbidden')
     expect(await landingPermission('/rules')).toBe('forbidden')
     expect(await landingPermission('/settings/general')).toBe('forbidden')
+    expect(await landingPermission('/settings/ai')).toBe('forbidden')
     expect(await landingPermission('/settings/users')).toBe('forbidden')
     expect(await landingPermission('/settings/account-audit')).toBe('forbidden')
+    expect(canAccessSchedulingPipeline((p) => TEACHER.includes(p))).toBe(false)
   })
 
   it('菜单里没有排课规则与设置，工作台落到课表页', async () => {
@@ -115,10 +118,11 @@ describe('教务管理员碰不到账号与集成配置', () => {
     signIn(ACADEMIC_ADMIN)
     const router = makeRouter()
 
-    for (const path of ['/workbench', '/rules', '/settings/general', '/substitution']) {
+    for (const path of ['/workbench', '/rules', '/settings/general', '/settings/ai', '/substitution']) {
       await router.push(path)
       expect(router.currentRoute.value.name).not.toBe('forbidden')
     }
+    expect(canAccessSchedulingPipeline((p) => ACADEMIC_ADMIN.includes(p))).toBe(true)
 
     await router.push('/settings/users')
     expect(router.currentRoute.value.name).toBe('forbidden')

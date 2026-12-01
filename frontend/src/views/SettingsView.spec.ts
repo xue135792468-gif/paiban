@@ -5,6 +5,7 @@ import { createPinia, setActivePinia } from 'pinia'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import SettingsView from './SettingsView.vue'
 import { useAuthStore } from '@/stores/auth'
+import { usePipelineStore } from '@/stores/pipeline'
 
 const httpMock = vi.hoisted(() => ({
   get: vi.fn(),
@@ -400,6 +401,46 @@ describe('SettingsView: 调代通知发送记录入口', () => {
 
     expect(wrapper.text()).not.toContain('通知发送记录')
     expect(requestedUrls.some((url) => url.includes('/notification-delivery-logs'))).toBe(false)
+    wrapper.unmount()
+  })
+})
+
+describe('SettingsView: 减法清理与排课流程展示样式', () => {
+  it('不再渲染新手教程、初始化向导卡片及重复的 AI 设置卡片', async () => {
+    const wrapper = await mountView()
+    expect(wrapper.find('#tour-reopen').exists()).toBe(false)
+    expect(wrapper.find('#wizard-reenter').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="ai-settings-card"]').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('读取并保存 ui.pipeline.layout，同时立即同步到 pipelineStore', async () => {
+    httpMock.get.mockImplementation((url: string) => {
+      if (url === '/integrations/dingtalk/config') return Promise.resolve({ data: dingtalkConfig })
+      if (url === '/integrations/dingtalk/logs') return Promise.resolve({ data: [] })
+      if (url === '/settings') {
+        return Promise.resolve({ data: { 'ui.pipeline.layout': 'flowchart' } })
+      }
+      return Promise.resolve({ data: [] })
+    })
+    httpMock.put.mockImplementation((_url: string, payload: Record<string, string>) =>
+      Promise.resolve({ data: payload }),
+    )
+
+    const wrapper = await mountView()
+    const pipelineStore = usePipelineStore()
+    expect(wrapper.text()).toContain('排课流程展示样式')
+    expect(wrapper.text()).toContain('节点连线流程图（默认）')
+    expect(wrapper.text()).toContain('横向流水线步进')
+
+    await wrapper.get('[data-testid="pipeline-layout-stepper"] input').setValue()
+    await wrapper.get('[data-testid="pipeline-layout-save"]').trigger('click')
+    await flushPromises()
+
+    expect(httpMock.put).toHaveBeenCalledWith('/settings', {
+      'ui.pipeline.layout': 'stepper',
+    })
+    expect(pipelineStore.layout).toBe('stepper')
     wrapper.unmount()
   })
 })

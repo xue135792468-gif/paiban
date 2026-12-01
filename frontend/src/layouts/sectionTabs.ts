@@ -26,6 +26,9 @@ export function workbenchTabs(can: Can): PageTabItem[] {
  */
 export function settingsTabs(can: Can): PageTabItem[] {
   const tabs: PageTabItem[] = [{ label: '设置', to: '/settings/general' }]
+  if (can('settings:manage')) {
+    tabs.push({ label: 'AI 配置', to: '/settings/ai' })
+  }
   if (can('user:manage')) {
     tabs.push({ label: '账号', to: '/settings/users' })
   }
