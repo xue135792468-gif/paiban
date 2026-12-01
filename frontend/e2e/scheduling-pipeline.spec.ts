@@ -81,7 +81,8 @@ test.describe('排课流程总控台', () => {
       await expect(flowchart).toBeVisible()
       await expect(page.getByText('还差什么')).toHaveCount(0)
       await expect(page.getByText('后端服务')).toHaveCount(0)
-      await expect(page.getByTestId('pipeline-layout-toggle')).toHaveCount(0)
+      await expect(page.getByTestId('pipeline-stepper')).toHaveCount(0)
+      await expect(page.getByRole('radio', { name: /节点连线流程图|横向流水线步进/ })).toHaveCount(0)
 
       const noOverflow = await page.evaluate(
         () => document.documentElement.scrollWidth <= window.innerWidth,

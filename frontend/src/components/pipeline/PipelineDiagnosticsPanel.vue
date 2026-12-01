@@ -62,7 +62,12 @@
     </div>
 
     <div v-else class="groups">
-      <section v-for="group in groups" :key="group.severity" class="diag-group" :data-testid="group.testId">
+      <section
+        v-for="group in groups"
+        :key="group.severity"
+        class="diag-group"
+        :data-testid="`diagnostics-group-${group.severity.toLowerCase()}`"
+      >
         <div class="group-header">
           <span class="group-badge" aria-hidden="true">{{ group.badge }}</span>
           <span class="group-title">{{ group.title }}</span>
