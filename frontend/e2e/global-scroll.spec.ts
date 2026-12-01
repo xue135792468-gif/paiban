@@ -131,6 +131,7 @@ test.describe('内容短于视口', () => {
   test('内容短于视口时同样不出整页滚动条', async ({ page }) => {
     await uiLogin(page, 'admin', 'admin123')
     await page.goto('/ai')
+    await expect(page).toHaveURL(/\/settings\/ai/)
 
     const state = await readScroll(page)
     expect(state.windowScrollable).toBe(false)
@@ -204,12 +205,12 @@ test.describe('矮视口下的导航滚动', () => {
     expect(afterNav.menuTop).toBe(menuState.menuTop)
   })
 
-  test('七个一级导航的首尾菜单项均可到达', async ({ page }) => {
+  test('六项一级导航的首尾菜单项均可到达', async ({ page }) => {
     await uiLogin(page, 'admin', 'admin123')
     await page.goto('/data/teachers')
 
     const aside = page.getByTestId('layout-aside')
-    const first = page.getByRole('menuitem', { name: '总览', exact: true })
+    const first = page.getByRole('menuitem', { name: '排课流程', exact: true })
     const last = page.getByRole('menuitem', { name: '设置', exact: true })
 
     // 菜单项是异步渲染的：先等首尾都出现，再量滚动高度，否则早量会误判不可滚。

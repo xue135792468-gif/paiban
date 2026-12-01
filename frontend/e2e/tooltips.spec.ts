@@ -13,7 +13,7 @@ import { uiLogin } from './helpers'
 
 test('悬停 AI 设置卡片的问号显示字段说明', async ({ page }) => {
   await uiLogin(page, 'admin', 'admin123')
-  await page.goto('/settings/general')
+  await page.goto('/settings/ai')
 
   const icon = page
     .locator('.card-title')
