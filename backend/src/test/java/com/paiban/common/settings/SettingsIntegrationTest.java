@@ -20,11 +20,13 @@ class SettingsIntegrationTest extends ApiIntegrationTest {
                 .then().statusCode(400);
     }
 
-    /** The public surface exists only so the UI can render the school name. */
+    /** The public surface exists only so the UI can render the school name and pipeline layout. */
     @Test
-    void publicSettingsExposeOnlySchoolNameToTeachers() {
+    void publicSettingsExposeOnlySchoolNameAndPipelineLayoutToTeachers() {
         String token = adminToken();
-        as(token).body(Map.of("school.name", "公开测试中学"))
+        as(token).body(Map.of(
+                        "school.name", "公开测试中学",
+                        "ui.pipeline.layout", "stepper"))
                 .when().put("/api/settings").then().statusCode(200);
 
         String username = "setpub_" + TestData.suffix();
@@ -37,8 +39,34 @@ class SettingsIntegrationTest extends ApiIntegrationTest {
                 .extract().jsonPath().getMap("$");
 
         assertThat(publicSettings)
-                .containsOnlyKeys("schoolName")
-                .containsEntry("schoolName", "公开测试中学");
+                .containsOnlyKeys("schoolName", "pipelineLayout")
+                .containsEntry("schoolName", "公开测试中学")
+                .containsEntry("pipelineLayout", "stepper");
+    }
+
+    @Test
+    void pipelineLayoutDefaultsToFlowchartAndRejectsInvalidValues() {
+        String token = adminToken();
+        Map<String, String> initial = as(token).when().get("/api/settings")
+                .then().statusCode(200).extract().jsonPath().getMap("$");
+        assertThat(initial).containsEntry("ui.pipeline.layout", "flowchart");
+
+        Map<String, String> publicInitial = as(token).when().get("/api/settings/public")
+                .then().statusCode(200).extract().jsonPath().getMap("$");
+        assertThat(publicInitial)
+                .containsOnlyKeys("schoolName", "pipelineLayout")
+                .containsEntry("pipelineLayout", "flowchart");
+
+        as(token).body(Map.of("ui.pipeline.layout", "invalid-layout"))
+                .when().put("/api/settings")
+                .then().statusCode(400);
+
+        as(token).body(Map.of("ui.pipeline.layout", "stepper"))
+                .when().put("/api/settings")
+                .then().statusCode(200);
+        assertThat(as(token).when().get("/api/settings")
+                .then().statusCode(200).extract().jsonPath().getString("'ui.pipeline.layout'"))
+                .isEqualTo("stepper");
     }
 
     @Test
