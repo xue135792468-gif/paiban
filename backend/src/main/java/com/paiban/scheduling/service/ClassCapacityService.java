@@ -7,10 +7,13 @@ import com.paiban.foundation.domain.PeriodRepository;
 import com.paiban.scheduling.domain.Assignment;
 import com.paiban.scheduling.domain.AssignmentRepository;
 import com.paiban.scheduling.solver.ConstraintSettings;
+import com.paiban.scheduling.solver.CourseFixedSlotResolver.ClassCourse;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import org.springframework.stereotype.Service;
 
 /**
@@ -52,6 +55,29 @@ public class ClassCapacityService {
     /** The user-facing message, empty when every class still fits. */
     public String message(Long semesterId, ConstraintSettings settings) {
         return ClassCapacityPlanner.message(shortages(semesterId, settings));
+    }
+
+    /** Active {@code (adminClassId, courseId)} pairs with weekly lessons > 0 in this semester. */
+    public Set<ClassCourse> offeredCourses(Long semesterId) {
+        Set<ClassCourse> offered = new LinkedHashSet<>();
+        for (Assignment assignment : assignments.findBySemesterIdAndDeletedAtIsNull(semesterId)) {
+            if (assignment.getAdminClassId() != null && assignment.getCourseId() != null
+                    && assignment.getWeeklyLessons() > 0) {
+                offered.add(new ClassCourse(assignment.getAdminClassId(), assignment.getCourseId()));
+            }
+        }
+        return Set.copyOf(offered);
+    }
+
+    /** {@code adminClassId -> gradeId} map for all active classes in this semester. */
+    public Map<Long, Long> gradeByClass(Long semesterId) {
+        Map<Long, Long> map = new HashMap<>();
+        for (AdminClass adminClass : adminClasses.findBySemesterIdOrderByGradeIdAscNameAsc(semesterId)) {
+            if (adminClass.getGradeId() != null) {
+                map.put(adminClass.getId(), adminClass.getGradeId());
+            }
+        }
+        return map;
     }
 
     private List<ClassCapacityPlanner.Slot> slots(Long semesterId) {

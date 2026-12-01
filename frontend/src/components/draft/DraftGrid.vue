@@ -69,7 +69,13 @@
             <div v-if="lessonNotes[lesson.id]" class="lesson-note">{{ lessonNotes[lesson.id] }}</div>
           </div>
         </template>
-        <div v-else-if="blockedReason(day, row.periodNo)" class="no-class">不上课</div>
+        <div
+          v-else-if="blockedReason(day, row.periodNo)"
+          class="no-class"
+          :class="{ 'no-class--activity': Boolean(blockedActivity(day, row.periodNo)) }"
+        >
+          {{ blockedActivity(day, row.periodNo) || '不上课' }}
+        </div>
         <div v-else class="empty-cell">—</div>
         <div
           v-if="vacatedReason(day, row.periodNo) && lessonsAt(day, row.periodNo).length === 0"
@@ -81,7 +87,9 @@
           {{ foreignReasonAt(day, row.periodNo) }}
         </div>
         <div v-if="blockedReason(day, row.periodNo) && lessonsAt(day, row.periodNo).length" class="blocked-conflict">
-          占用了不上课时段，可将课程移走
+          {{ blockedActivity(day, row.periodNo)
+            ? `占用了不上课时段（${blockedActivity(day, row.periodNo)}），可将课程移走`
+            : '占用了不上课时段，可将课程移走' }}
         </div>
       </div>
     </template>
@@ -92,6 +100,15 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { courseColor } from './colors'
+import {
+  buildLessonsByCell,
+  buildPeriodIdByCell,
+  buildPeriodRows,
+  dayName,
+  formatLessonAria,
+  formatLessonMeta,
+  swapStateAtCell,
+} from './gridHelpers'
 import type {
   DraftCourse,
   DraftLesson,
@@ -119,6 +136,8 @@ const props = withDefaults(
     compact?: boolean
     /** Supplied only for the selected administrative class, never a teacher view. */
     blockedPeriods?: Record<number, string>
+    /** Optional fixed-activity labels keyed by periodId for the selected class. */
+    blockedActivities?: Record<number, string>
     /** Lessons pinned by the server; shown with a marker and excluded from drag writes. */
     lockedLessonIds?: number[]
     /** Multi-select mode: clicking a card selects it instead of starting a drag. */
@@ -156,6 +175,7 @@ const props = withDefaults(
     conflictLessonIds: () => [],
     warningLessonIds: () => [],
     blockedPeriods: () => ({}),
+    blockedActivities: () => ({}),
     lockedLessonIds: () => [],
     selectionMode: false,
     selectedLessonIds: () => [],
@@ -201,51 +221,19 @@ const lockedIds = computed(() => new Set(props.lockedLessonIds ?? []))
 
 const selectedIds = computed(() => new Set(props.selectedLessonIds ?? []))
 
-const periodRows = computed(() => {
-  const map = new Map<number, { periodNo: number; time: string }>()
-  props.periods.forEach((period) => {
-    if (!map.has(period.periodNo)) {
-      const start = period.startTime?.slice(0, 5) ?? ''
-      const end = period.endTime?.slice(0, 5) ?? ''
-      map.set(period.periodNo, {
-        periodNo: period.periodNo,
-        time: start && end ? `${start}-${end}` : '',
-      })
-    }
-  })
-  return [...map.values()].sort((a, b) => a.periodNo - b.periodNo)
-})
-
-const periodIdByCell = computed(() => {
-  const map: Record<string, number> = {}
-  props.periods.forEach((period) => {
-    map[`${period.dayOfWeek}-${period.periodNo}`] = period.id
-  })
-  return map
-})
-
-const lessonsByCell = computed(() => {
-  const map: Record<string, DraftLesson[]> = {}
-  props.lessons.forEach((lesson) => {
-    if (lesson.dayOfWeek != null && lesson.periodNo != null) {
-      const key = `${lesson.dayOfWeek}-${lesson.periodNo}`
-      ;(map[key] ??= []).push(lesson)
-    }
-  })
-  return map
-})
-
-function dayName(day: number) {
-  return ['', '周一', '周二', '周三', '周四', '周五', '周六', '周日'][day] ?? `周${day}`
-}
+const periodRows = computed(() => buildPeriodRows(props.periods))
+const periodIdByCell = computed(() => buildPeriodIdByCell(props.periods))
+const lessonsByCell = computed(() => buildLessonsByCell(props.lessons))
 
 function lessonAria(lesson: DraftLesson, day: number, periodNo: number) {
-  const when = `${dayName(day)}第${periodNo}节`
-  const locked = lockedIds.value.has(lesson.id) ? '，已锁定' : ''
-  const className = props.showClassName && lesson.className ? `，${lesson.className}` : ''
-  const swap = swapReasonOf(lesson)
-  const swapText = swap ? `，${swap}` : ''
-  return `${lesson.courseName ?? '课程'}，${lesson.teacherName ?? '教师'}${className}，${when}${locked}${swapText}`
+  return formatLessonAria(
+    lesson,
+    day,
+    periodNo,
+    lockedIds.value.has(lesson.id),
+    props.showClassName,
+    swapReasonOf(lesson),
+  )
 }
 
 function lessonsAt(day: number, periodNo: number) {
@@ -257,6 +245,11 @@ function blockedReason(day: number, periodNo: number): string {
   return periodId == null ? '' : props.blockedPeriods[periodId] ?? ''
 }
 
+function blockedActivity(day: number, periodNo: number): string {
+  const periodId = periodIdByCell.value[`${day}-${periodNo}`]
+  return periodId == null ? '' : props.blockedActivities[periodId] ?? ''
+}
+
 function swapStatusOf(lesson: DraftLesson) {
   return props.swapTargets?.[lesson.id]?.status
 }
@@ -265,38 +258,25 @@ function swapReasonOf(lesson: DraftLesson): string | undefined {
   return props.swapTargets?.[lesson.id]?.reason
 }
 
-/** A green target wins over anything else in the cell; a concrete block wins over "foreign". */
-const SWAP_PRIORITY = ['swappable', 'checking', 'blocked', 'source', 'foreign'] as const
-
 function swapStateAt(day: number, periodNo: number): SwapTargetState | null {
-  if (props.swapTargets == null) return null
-  const lessons = lessonsAt(day, periodNo)
-  if (lessons.length === 0) return { status: 'blocked', reason: '没有可换的课' }
-  const states: SwapTargetState[] = []
-  lessons.forEach((lesson) => {
-    const state = props.swapTargets?.[lesson.id]
-    if (state) states.push(state)
-  })
-  for (const status of SWAP_PRIORITY) {
-    const found = states.find((state) => state.status === status)
-    if (found) return found
-  }
-  return { status: 'blocked', reason: '没有可换的课' }
+  return swapStateAtCell(props.swapTargets, lessonsAt(day, periodNo))
 }
 
 function cellTitle(day: number, periodNo: number): string | undefined {
   // 票 17：「他班有课」只是提醒，落点依然合法，所以不能盖掉真实的目标/禁排原因。
+  const baseBlocked = blockedReason(day, periodNo)
+  const activity = blockedActivity(day, periodNo)
+  const blocked = baseBlocked && activity ? `${baseBlocked}（${activity}）` : baseBlocked
   const reason =
     (props.swapTargets != null ? swapStateAt(day, periodNo)?.reason : '') ||
-    blockedReason(day, periodNo)
+    blocked
   const foreign = foreignReasonAt(day, periodNo)
   if (!reason) return foreign || undefined
   return foreign ? `${reason}；${foreign}` : reason
 }
 
 function lessonMeta(lesson: DraftLesson) {
-  if (!props.showClassName || !lesson.className) return lesson.teacherName ?? ''
-  return `${lesson.className} · ${lesson.teacherName ?? ''}`
+  return formatLessonMeta(lesson, props.showClassName)
 }
 
 /** 票 17：拖动中该教师在他班有课的节次给出原因，用于标灰、悬停与 aria。 */
@@ -454,6 +434,14 @@ function onDrop(day: number, periodNo: number) {
   margin: auto;
   color: #60666f;
   font-size: 12px;
+  text-align: center;
+}
+.no-class--activity {
+  padding: 4px 6px;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.85);
+  color: #303133;
+  font-weight: 600;
 }
 .blocked-conflict {
   color: #b42318;

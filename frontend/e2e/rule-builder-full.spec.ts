@@ -1,10 +1,14 @@
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test'
 import {
+  SUPER_ADMIN,
   apiCall,
   apiLogin,
+  navigateToRules,
   newContext,
   pickOption,
+  saveRuleBuilder,
   seedConstraintScenario,
+  selectRuleDays,
   uiLogin,
   type ConstraintSeed,
 } from './helpers'
@@ -12,11 +16,15 @@ import {
 /**
  * 票 10：一张卡 2–3 句、例外句、影响预览、复制/停用/删除、按“对谁”分组与搜索。
  * 断言落在 `/constraints/state`（真实落库的 groupKey 与参数）和卡片的可见状态上。
+ * 角色：SUPER_ADMIN（admin）；设备与视口：桌面 1440×900；
+ * 起点：登录后默认落地页（/），经侧边栏可见控件进入「排课规则」。
  */
 test.describe('排课规则：完整积木交互', () => {
+  test.use({ viewport: { width: 1440, height: 900 } })
   let api: APIRequestContext
   let token: string
   let seed: ConstraintSeed
+  let grade: { id: number; name: string }
   let classA: { id: number; name: string }
   let classB: { id: number; name: string }
   let classC: { id: number; name: string }
@@ -26,7 +34,7 @@ test.describe('排课规则：完整积木交互', () => {
     token = await apiLogin(api)
     seed = await seedConstraintScenario(api)
     const suffix = Math.random().toString(36).slice(2, 8)
-    const grade = await apiCall(api, token, 'post', `/grades?semesterId=${seed.semesterId}`, {
+    grade = await apiCall(api, token, 'post', `/grades?semesterId=${seed.semesterId}`, {
       name: `九年级${suffix}`,
       sortOrder: 1,
     })
@@ -68,18 +76,6 @@ test.describe('排课规则：完整积木交互', () => {
     return page.getByTestId('rule-form')
   }
 
-  async function saveRules(page: Page) {
-    const saved = page.waitForResponse(
-      (response) =>
-        response.url().includes('/api/constraints') &&
-        response.request().method() === 'PUT' &&
-        response.status() === 200,
-    )
-    await page.getByTestId('rule-save').click()
-    await saved
-    await expect(page.getByTestId('rule-save')).toBeDisabled()
-  }
-
   async function confirmDelete(page: Page) {
     const dialog = page.locator('.el-message-box')
     await expect(dialog).toBeVisible()
@@ -89,48 +85,25 @@ test.describe('排课规则：完整积木交互', () => {
     await expect(dialog).toBeHidden()
   }
 
-  /** A multi-select stays open after choosing, so it cannot reuse pickOption. */
-  async function pickException(page: Page, testId: string, name: string) {
-    const select = form(page).getByTestId(testId)
-    await select.click()
-    const dropdown = page.locator('.el-select-dropdown:visible').last()
-    await dropdown.getByText(name, { exact: true }).first().click()
-    await page.keyboard.press('Escape')
-    await expect(dropdown).toBeHidden()
-  }
-
-  /** The weekday picker is now a multi-select; each pick keeps the dropdown open. */
-  async function pickDays(page: Page, testId: string, labels: string[]) {
-    const select = form(page).getByTestId(testId)
-    await select.click()
-    const dropdown = page.locator('.el-select-dropdown:visible').last()
-    for (const label of labels) {
-      await dropdown.getByText(label, { exact: true }).first().click()
-    }
-    await page.keyboard.press('Escape')
-    await expect(dropdown).toBeHidden()
-  }
-
   test('一张卡两句：全校不排 + 除了九（2）班', async ({ page }) => {
     await resetRules()
-    await uiLogin(page, 'admin', 'admin123')
-    await page.goto('/rules')
-    await expect(page.getByTestId('rule-builder')).toBeVisible()
+    await uiLogin(page, SUPER_ADMIN.username, SUPER_ADMIN.password)
+    await navigateToRules(page)
 
     await page.getByTestId('rule-new').click()
     const editor = form(page)
     await pickOption(editor, 'rule-subject', '全校')
     await pickOption(editor, 'rule-type', '不上课')
-    await pickDays(page, 'rule-days', ['周一'])
+    await selectRuleDays(editor, ['周一'])
     await editor.getByTestId('rule-period-3').click()
 
     await editor.getByTestId('rule-add-sentence').click()
     await expect(editor.getByTestId('rule-sentence-block-1')).toBeVisible()
     await pickOption(editor, 'rule-subject-1', '全校')
     await pickOption(editor, 'rule-type-1', '不上课')
-    await pickDays(page, 'rule-days-1', ['周二'])
+    await selectRuleDays(editor, ['周二'], 'rule-days-1')
     await editor.getByTestId('rule-period-3-1').click()
-    await pickException(page, 'rule-exceptions-1', classB.name)
+    await selectRuleDays(editor, [classB.name], 'rule-exceptions-1')
 
     await expect(editor.getByTestId('rule-preview')).toContainText('周一第 3 节 不上课')
     await expect(editor.getByTestId('rule-preview')).toContainText('除了')
@@ -140,7 +113,7 @@ test.describe('排课规则：完整积木交互', () => {
     await expect(page.getByTestId('rule-sentence-line-0')).toContainText('周一第 3 节')
     await expect(page.getByTestId('rule-sentence-line-1')).toContainText('除了')
 
-    await saveRules(page)
+    await saveRuleBuilder(page)
 
     const saved = await state()
     const config = saved.configs.find(
@@ -175,16 +148,15 @@ test.describe('排课规则：完整积木交互', () => {
 
   test('影响预览、复制、停用、删除，并按对谁分组与搜索', async ({ page }) => {
     await resetRules()
-    await uiLogin(page, 'admin', 'admin123')
-    await page.goto('/rules')
-    await expect(page.getByTestId('rule-builder')).toBeVisible()
+    await uiLogin(page, SUPER_ADMIN.username, SUPER_ADMIN.password)
+    await navigateToRules(page)
 
     const teacherName = seed.teachers[0].name
     await page.getByTestId('rule-new').click()
     const editor = form(page)
     await pickOption(editor, 'rule-subject', `教师 · ${teacherName}`)
     await pickOption(editor, 'rule-type', '不上课')
-    await pickDays(page, 'rule-days', ['周五'])
+    await selectRuleDays(editor, ['周五'])
     // 票 15：时段改成按节次勾选，「整个下午」= 第 5–8 节。
     for (const periodNo of [5, 6, 7, 8]) {
       await editor.getByTestId(`rule-period-${periodNo}`).click()
@@ -194,7 +166,7 @@ test.describe('排课规则：完整积木交互', () => {
     await page.getByTestId('rule-new').click()
     await pickOption(form(page), 'rule-subject', '全校')
     await pickOption(form(page), 'rule-type', '不上课')
-    await pickDays(page, 'rule-days', ['周五'])
+    await selectRuleDays(form(page), ['周五'])
     await form(page).getByTestId('rule-period-7').click()
     await form(page).getByTestId('rule-submit').click()
 
@@ -224,7 +196,7 @@ test.describe('排课规则：完整积木交互', () => {
 
     await teacherCard.getByTestId('rule-duplicate').click()
     await expect(page.getByTestId('rule-card')).toHaveCount(3)
-    await saveRules(page)
+    await saveRuleBuilder(page)
 
     let saved = await state()
     let teacherEntries = saved.configs.find(
@@ -240,7 +212,7 @@ test.describe('排课规则：完整积木交互', () => {
       .first()
     await original.getByTestId('rule-toggle').click()
     await expect(original.getByTestId('rule-disabled-tag')).toBeVisible()
-    await saveRules(page)
+    await saveRuleBuilder(page)
 
     saved = await state()
     teacherEntries = saved.configs.find(
@@ -278,5 +250,71 @@ test.describe('排课规则：完整积木交互', () => {
     expect(saved.configs.some(
       (item: { type: string }) => item.type === 'CLASS_UNAVAILABLE',
     )).toBe(true)
+  })
+
+  test('高频课程规则支持按年级与行政班收窄范围且保存后无损往返', async ({ page }) => {
+    await resetRules()
+    await uiLogin(page, SUPER_ADMIN.username, SUPER_ADMIN.password)
+    await navigateToRules(page)
+
+    const courseName = seed.courses[0].name
+
+    // 1. 创建按年级收窄的主科尽量排上午规则
+    await page.getByTestId('rule-new').click()
+    await pickOption(form(page), 'rule-subject', `课程 · ${courseName}`)
+    await pickOption(form(page), 'rule-type', '排在上午')
+    await expect(form(page).getByTestId('rule-course-scope')).toBeVisible()
+    await pickOption(form(page), 'rule-course-scope', `年级 · ${grade.name}`)
+    await form(page).getByTestId('rule-strength').getByText('尽量').click()
+    await expect(form(page).getByTestId('rule-preview')).toContainText(`${grade.name} ${courseName}`)
+    await form(page).getByTestId('rule-submit').click()
+
+    // 2. 创建按行政班收窄的课程禁排时段规则
+    await page.getByTestId('rule-new').click()
+    await pickOption(form(page), 'rule-subject', `课程 · ${courseName}`)
+    await pickOption(form(page), 'rule-type', '不排课')
+    await pickOption(form(page), 'rule-course-scope', `班级 · ${classA.name}`)
+    await selectRuleDays(form(page), ['周五'])
+    await form(page).getByTestId('rule-period-1').click()
+    await expect(form(page).getByTestId('rule-preview')).toContainText(`${classA.name} ${courseName}`)
+    await form(page).getByTestId('rule-submit').click()
+
+    // 3. 低频课程规则不出现适用范围选项
+    await page.getByTestId('rule-new').click()
+    await pickOption(form(page), 'rule-subject', `课程 · ${courseName}`)
+    await pickOption(form(page), 'rule-type', '分散到不同天')
+    await expect(form(page).getByTestId('rule-course-scope')).toHaveCount(0)
+    await form(page).getByTestId('rule-cancel').click()
+
+    await saveRuleBuilder(page)
+
+    // 断言落库保留 gradeId（不静态展开为多条 classId）且互斥字段准确
+    const saved = await state()
+    const morning = saved.configs.find(
+      (item: { type: string }) => item.type === 'MAIN_SUBJECT_MORNING',
+    )
+    expect(morning.entries).toHaveLength(1)
+    expect(morning.entries[0].params.gradeId).toBe(grade.id)
+    expect(morning.entries[0].params.classId).toBeUndefined()
+
+    const unavailable = saved.configs.find(
+      (item: { type: string }) => item.type === 'COURSE_UNAVAILABLE',
+    )
+    expect(unavailable.entries).toHaveLength(1)
+    expect(unavailable.entries[0].params.classId).toBe(classA.id)
+    expect(unavailable.entries[0].params.gradeId).toBeUndefined()
+
+    // 刷新页面后卡片描述与编辑态范围无损还原
+    await page.reload()
+    const morningCard = page
+      .getByTestId('rule-card')
+      .filter({ hasText: `${grade.name} ${courseName}` })
+      .first()
+    await expect(morningCard).toBeVisible()
+    await expect(
+      page.getByTestId('rule-card').filter({ hasText: `${classA.name} ${courseName}` }).first(),
+    ).toBeVisible()
+    await morningCard.getByTestId('rule-edit').click()
+    await expect(form(page).getByTestId('rule-course-scope')).toContainText(`年级 · ${grade.name}`)
   })
 })

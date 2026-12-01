@@ -101,14 +101,66 @@ describe('条目摘要：十二类各一句话', () => {
     expect(
       formatEntrySummary(CONSECUTIVE_PARAMS, { courseId: 9, minConsecutive: 2 }, ctx),
     ).toBe('数学 · 连排2节')
-    expect(formatEntrySummary(MORNING_PARAMS, { courseId: 9, beforePeriodNo: 4 }, ctx)).toBe(
-      '数学 · 上午截止第4节',
-    )
+    expect(
+      formatEntrySummary(MORNING_PARAMS, { courseId: 9, beforePeriodNo: 4 }, ctx),
+    ).toBe('数学 · 上午截止第4节')
+  })
+
+  it('课程规则可选年级/行政班参数留空不重复输出全校，有值时展示具体范围', () => {
+    const scopedMorningParams: ParamDef[] = [
+      { name: 'courseId', label: '课程', type: 'ID', required: true },
+      { name: 'gradeId', label: '年级（留空表示全校）', type: 'ID', required: false },
+      { name: 'classId', label: '行政班（留空表示全校）', type: 'ID', required: false },
+      { name: 'beforePeriodNo', label: '上午截止节次', type: 'INT', required: true, min: 2, max: 8 },
+    ]
+    const scopedCtx = {
+      ...ctx,
+      gradeNames: new Map([[2, '九年级']]),
+      classNames: new Map([[3, '九（1）班']]),
+    }
+    expect(
+      formatEntrySummary(scopedMorningParams, { courseId: 9, beforePeriodNo: 4 }, scopedCtx),
+    ).toBe('数学 · 上午截止第4节')
+    expect(
+      formatEntrySummary(scopedMorningParams, { courseId: 9, gradeId: 2, beforePeriodNo: 4 }, scopedCtx),
+    ).toBe('数学 · 九年级 · 上午截止第4节')
+    expect(
+      formatEntrySummary(scopedMorningParams, { courseId: 9, classId: 3, beforePeriodNo: 4 }, scopedCtx),
+    ).toBe('数学 · 九（1）班 · 上午截止第4节')
   })
 
   it('缺必填项单独标出，未知对象带上 id 而不是空白', () => {
     expect(formatEntrySummary(TEACHER_PARAMS, { dayOfWeek: 3 }, ctx)).toBe('未选教师 · 周三 未选节次')
     expect(formatEntrySummary(COURSE_REQUIRED_PARAMS, { courseId: 99 }, ctx)).toBe('课程#99')
+  })
+
+  it('支持教师组、课程组、时间组与可选活动名称摘要', () => {
+    const groupCtx = {
+      ...ctx,
+      teacherGroupNames: new Map([[10, '行政']]),
+      courseGroupNames: new Map([[21, '音体美']]),
+      timeGroupNames: new Map([[3, '上午']]),
+    }
+    expect(formatEntrySummary(TEACHER_PARAMS, { teacherGroupId: 10, dayOfWeek: 5, periodNo: 1 }, groupCtx)).toBe(
+      '行政 · 周五 第1节',
+    )
+    expect(formatEntrySummary(TEACHER_PARAMS, { teacherGroupId: 10, timeGroupId: 3 }, groupCtx)).toBe(
+      '行政 · 上午',
+    )
+    expect(formatEntrySummary(COURSE_REQUIRED_PARAMS, { courseGroupId: 21 }, groupCtx)).toBe('音体美')
+
+    const classUnavailableParams: ParamDef[] = [
+      { name: 'classId', label: '行政班（留空表示全校）', type: 'ID', required: false },
+      { name: 'dayOfWeek', label: '星期', type: 'DAY', required: true },
+      { name: 'periodNo', label: '第几节', type: 'PERIOD', required: true },
+      { name: 'activityLabel', label: '活动名称（可选）', type: 'TEXT', required: false },
+    ]
+    expect(
+      formatEntrySummary(classUnavailableParams, { dayOfWeek: 5, periodNo: 7, activityLabel: '全体教师会议' }, groupCtx),
+    ).toBe('全校 · 周五 第7节 · 活动：全体教师会议')
+    expect(
+      formatEntrySummary(classUnavailableParams, { dayOfWeek: 5, periodNo: 7 }, groupCtx),
+    ).toBe('全校 · 周五 第7节')
   })
 })
 

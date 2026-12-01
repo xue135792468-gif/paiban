@@ -1,0 +1,14 @@
+# metadata-only log digest; the raw log stays local and is never archived
+# no log text is stored here, only counts and hashes
+LOG_RAW=.runtime/verification/ai-constraint-grounding-final3/verify.log
+LOG_BYTES=1364646
+LOG_SHA256=47f59ca35d80cfa4b44b5f59e0658ac525596f9bb75415696ac6004282c2e4f7
+LOG_LINES_TOTAL=8024
+LOG_EMPTY=0
+LOG_LINES_WITH_BUILD_FAILURE=0
+LOG_LINES_WITH_TESTS_RUN=178
+LOG_LINES_WITH_ERROR=13
+LOG_LINES_WITH_VERIFY_OK=1
+LOG_LINES_WITH_SKIPPED=179
+POSTGRES_CONTAINER_SIGNAL=skipped-no-docker
+LOG_EXCERPT=redacted-by-design

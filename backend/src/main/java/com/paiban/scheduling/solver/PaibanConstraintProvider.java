@@ -55,9 +55,11 @@ public class PaibanConstraintProvider implements ConstraintProvider {
                 lesson -> true,
                 lesson -> s.match(ConstraintType.COURSE_UNAVAILABLE,
                         entry -> ConstraintEntryMatcher.courseSlot(
-                                entry, lesson.getCourseId(),
+                                entry, lesson.getCourseId(), lesson.getAdminClassId(),
+                                lesson.getGradeId(),
                                 lesson.getPeriod().getDayOfWeek(),
                                 lesson.getPeriod().getPeriodNo())));
+        addCourseFixedSlots(factory, constraints, s);
 
         addOncePerDay(factory, constraints, s);
         addThreshold(factory, constraints, s, ConstraintType.TEACHER_MAX_PER_DAY, Lesson::getTeacherId);
@@ -67,13 +69,8 @@ public class PaibanConstraintProvider implements ConstraintProvider {
         addSpread(factory, constraints, s);
         addDefaultSpread(factory, constraints, s);
         addProhibition(factory, constraints, s, ConstraintType.MAIN_SUBJECT_MORNING,
-                lesson -> {
-                    Integer before = s.courseScalar(
-                            ConstraintType.MAIN_SUBJECT_MORNING, lesson.getCourseId(), "beforePeriodNo");
-                    return lesson.getPeriod() != null && before != null
-                            && lesson.getPeriod().getPeriodNo() > before;
-                },
-                lesson -> courseStrictControl(s, ConstraintType.MAIN_SUBJECT_MORNING, lesson.getCourseId()));
+                lesson -> true,
+                lesson -> morningMissControl(s, lesson));
         addPreferredSlots(factory, constraints, s);
         addMaxConsecutive(factory, constraints, s);
         addProhibition(factory, constraints, s, ConstraintType.TEACHER_NO_FIRST_PERIOD,
@@ -329,19 +326,25 @@ public class PaibanConstraintProvider implements ConstraintProvider {
         }
     }
 
+    private record CourseDayKey(Long classId, Long gradeId, Long courseId, int dayOfWeek) {}
+
     private void addCourseThreshold(ConstraintFactory f, List<Constraint> out, ConstraintSettings s) {
         ConstraintType type = ConstraintType.COURSE_MAX_PER_DAY;
         for (Control control : controlsOf(s, type)) {
             out.add(f.forEach(Lesson.class)
                     .filter(lesson -> lesson.getPeriod() != null)
                     .groupBy(
-                            Lesson::getAdminClassId,
-                            Lesson::getCourseId,
-                            lesson -> lesson.getPeriod().getDayOfWeek(),
+                            lesson -> new CourseDayKey(
+                                    lesson.getAdminClassId(),
+                                    lesson.getGradeId(),
+                                    lesson.getCourseId(),
+                                    lesson.getPeriod().getDayOfWeek()),
                             ConstraintCollectors.count())
-                    .filter((classId, courseId, day, count) ->
-                            control.equals(s.thresholdControl(type, courseId))
-                                    && !s.withinLimit(type, courseId, count))
+                    .filter((key, count) ->
+                            control.equals(s.courseThresholdControl(
+                                    key.courseId(), key.classId(), key.gradeId()))
+                                    && !s.withinCourseLimit(
+                                            key.courseId(), key.classId(), key.gradeId(), count))
                     .penalize(score(control))
                     .asConstraint(constraintName(type, control)));
         }
@@ -476,6 +479,20 @@ public class PaibanConstraintProvider implements ConstraintProvider {
         return settings.match(type, entry -> ConstraintEntryMatcher.courseOrAll(entry, courseId));
     }
 
+    private Control morningMissControl(ConstraintSettings settings, Lesson lesson) {
+        if (lesson.getPeriod() == null) {
+            return null;
+        }
+        int periodNo = lesson.getPeriod().getPeriodNo();
+        return settings.match(ConstraintType.MAIN_SUBJECT_MORNING, entry -> {
+            Integer before = ConstraintSettings.intValue(entry.get("beforePeriodNo"));
+            return before != null
+                    && periodNo > before
+                    && ConstraintEntryMatcher.courseScoped(
+                            entry, lesson.getCourseId(), lesson.getAdminClassId(), lesson.getGradeId());
+        });
+    }
+
     private Control courseStrictControl(
             ConstraintSettings settings, ConstraintType type, Long courseId) {
         return settings.match(type, entry -> ConstraintEntryMatcher.course(entry, courseId));
@@ -532,5 +549,31 @@ public class PaibanConstraintProvider implements ConstraintProvider {
             best = Math.max(best, run);
         }
         return best;
+    }
+
+    private void addCourseFixedSlots(
+            ConstraintFactory f, List<Constraint> out, ConstraintSettings s) {
+        ConstraintType type = ConstraintType.COURSE_FIXED_SLOT;
+        for (Control control : controlsOf(s, type)) {
+            out.add(f.forEach(CourseFixedSlotResolver.FixedCourseSlotFact.class)
+                    .filter(fact -> control.equals(fact.control()))
+                    .ifNotExists(Lesson.class,
+                            Joiners.equal(
+                                    CourseFixedSlotResolver.FixedCourseSlotFact::adminClassId,
+                                    Lesson::getAdminClassId),
+                            Joiners.equal(
+                                    CourseFixedSlotResolver.FixedCourseSlotFact::courseId,
+                                    Lesson::getCourseId),
+                            Joiners.equal(
+                                    CourseFixedSlotResolver.FixedCourseSlotFact::dayOfWeek,
+                                    lesson -> lesson.getPeriod() == null
+                                            ? -1 : lesson.getPeriod().getDayOfWeek()),
+                            Joiners.equal(
+                                    CourseFixedSlotResolver.FixedCourseSlotFact::periodNo,
+                                    lesson -> lesson.getPeriod() == null
+                                            ? -1 : lesson.getPeriod().getPeriodNo()))
+                    .penalize(score(control))
+                    .asConstraint(constraintName(type, control)));
+        }
     }
 }

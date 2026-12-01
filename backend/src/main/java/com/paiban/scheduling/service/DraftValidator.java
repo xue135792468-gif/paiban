@@ -7,6 +7,9 @@ import com.paiban.foundation.domain.PeriodRepository;
 import com.paiban.foundation.domain.TeacherRepository;
 import com.paiban.scheduling.constraint.ConstraintChecker;
 import com.paiban.scheduling.constraint.ConstraintContext;
+import com.paiban.scheduling.constraint.ConstraintContext.ClassView;
+import com.paiban.scheduling.constraint.ConstraintContext.CourseView;
+import com.paiban.scheduling.constraint.ConstraintContext.PeriodView;
 import com.paiban.scheduling.constraint.ConstraintViolation;
 import com.paiban.scheduling.constraint.LessonView;
 import com.paiban.scheduling.domain.ConstraintType;
@@ -15,14 +18,19 @@ import com.paiban.scheduling.domain.DraftLessonRepository;
 import com.paiban.scheduling.domain.TimetableDraft;
 import com.paiban.scheduling.domain.TimetableDraftRepository;
 import com.paiban.scheduling.solver.ConstraintSettings;
+import com.paiban.scheduling.solver.CourseFixedSlotResolver;
+import com.paiban.scheduling.solver.CourseFixedSlotResolver.ClassCourse;
+import com.paiban.scheduling.solver.CourseFixedSlotResolver.FixedCourseSlotFact;
 import com.paiban.scheduling.web.SchedulingDtos.LessonOverride;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -105,19 +113,21 @@ public class DraftValidator {
     @Transactional(readOnly = true)
     public ValidationResult validateMove(Long draftId, Long lessonId, Long periodId) {
         Snapshot snapshot = snapshot(draftId);
+        Snapshot base = snapshot.withFreshLessons();
         L moved = snapshot.lessons.stream()
                 .filter(lesson -> lesson.id.equals(lessonId))
                 .findFirst()
                 .orElseThrow(() -> ApiException.notFound("课节不存在: " + lessonId));
         moved.periodId = periodId;
-        return resultOf(snapshot, checkAffected(snapshot, Set.of(moved.id)));
+        return resultOf(snapshot, checkAffected(base, snapshot, Set.of(moved.id)));
     }
 
     @Transactional(readOnly = true)
     public ValidationResult validateMoves(Long draftId, List<LessonOverride> overrides) {
         Snapshot snapshot = snapshot(draftId);
+        Snapshot base = snapshot.withFreshLessons();
         Set<Long> affected = applyOverrides(snapshot, overrides == null ? List.of() : overrides);
-        return resultOf(snapshot, checkAffected(snapshot, affected));
+        return resultOf(snapshot, checkAffected(base, snapshot, affected));
     }
 
     /**
@@ -130,7 +140,8 @@ public class DraftValidator {
     @Transactional(readOnly = true)
     public ValidationResult validateChanges(Long draftId, List<LessonChange> changes) {
         Snapshot snapshot = snapshot(draftId);
-        return resultOf(snapshot, checkAffected(snapshot, applyChanges(snapshot, changes)));
+        Snapshot base = snapshot.withFreshLessons();
+        return resultOf(snapshot, checkAffected(base, snapshot, applyChanges(snapshot, changes)));
     }
 
     /** The fingerprint of the rules in force for this draft's semester. */
@@ -460,7 +471,7 @@ public class DraftValidator {
         List<ValidationResult> results = new ArrayList<>(scenarios.size());
         for (List<LessonOverride> scenario : scenarios) {
             Snapshot copy = base.withFreshLessons();
-            results.add(resultOf(copy, checkAffected(copy, applyOverrides(copy, scenario))));
+            results.add(resultOf(copy, checkAffected(base, copy, applyOverrides(copy, scenario))));
         }
         return results;
     }
@@ -476,7 +487,7 @@ public class DraftValidator {
         List<ValidationResult> results = new ArrayList<>(scenarios.size());
         for (List<LessonChange> scenario : scenarios) {
             Snapshot copy = base.withFreshLessons();
-            results.add(resultOf(copy, checkAffected(copy, applyChanges(copy, scenario))));
+            results.add(resultOf(copy, checkAffected(base, copy, applyChanges(copy, scenario))));
         }
         return results;
     }
@@ -520,12 +531,145 @@ public class DraftValidator {
     }
 
     private List<Conflict> checkAffected(Snapshot s, Set<Long> affectedLessonIds) {
+        return checkAffected(null, s, affectedLessonIds);
+    }
+
+    private List<Conflict> checkAffected(
+            Snapshot base, Snapshot s, Set<Long> affectedLessonIds) {
         List<LessonView> views = s.lessons.stream().map(L::toView).toList();
         List<ConstraintViolation> violations =
                 ConstraintChecker.check(s.context(), views, affectedLessonIds);
-        return violations.stream()
-                .map(violation -> new Conflict(violation.code(), violation.message(), violation.lessonId()))
-                .toList();
+        List<Conflict> conflicts = new ArrayList<>(violations.size());
+        Set<String> reportedFixedKeys = new HashSet<>();
+        for (ConstraintViolation violation : violations) {
+            conflicts.add(new Conflict(violation.code(), violation.message(), violation.lessonId()));
+            if (ConstraintType.COURSE_FIXED_SLOT.name().equals(violation.code())
+                    && violation.key() != null) {
+                reportedFixedKeys.add(violation.key());
+            }
+        }
+        if (base != null && affectedLessonIds != null && !affectedLessonIds.isEmpty()) {
+            appendCourseFixedSlotMoveConflicts(base, s, affectedLessonIds, reportedFixedKeys, conflicts);
+        }
+        return conflicts;
+    }
+
+    private void appendCourseFixedSlotMoveConflicts(
+            Snapshot base,
+            Snapshot current,
+            Set<Long> affectedLessonIds,
+            Set<String> reportedFixedKeys,
+            List<Conflict> conflicts) {
+        ConstraintContext ctx = current.context();
+        if (ctx.settings().requirements(ConstraintType.COURSE_FIXED_SLOT).isEmpty()) {
+            return;
+        }
+        Set<ClassCourse> offered = new LinkedHashSet<>();
+        Set<String> presentAfter = new HashSet<>();
+        Map<Long, L> afterById = new HashMap<>();
+        for (L lesson : current.lessons) {
+            afterById.put(lesson.id, lesson);
+            if (lesson.classId != null && lesson.courseId != null) {
+                offered.add(new ClassCourse(lesson.classId, lesson.courseId));
+                PeriodView p = lesson.periodId == null ? null : ctx.periods().get(lesson.periodId);
+                if (p != null) {
+                    presentAfter.add(lesson.classId + "-" + lesson.courseId
+                            + "-" + p.dayOfWeek() + "-" + p.periodNo());
+                }
+            }
+        }
+        Map<Long, Long> gradeByClass = new HashMap<>();
+        ctx.classes().forEach((id, view) -> {
+            if (view.gradeId() != null) {
+                gradeByClass.put(id, view.gradeId());
+            }
+        });
+        List<FixedCourseSlotFact> facts =
+                CourseFixedSlotResolver.resolve(ctx.settings(), offered, gradeByClass);
+        if (facts.isEmpty()) {
+            return;
+        }
+        Map<String, List<FixedCourseSlotFact>> factsByClassSlot = new HashMap<>();
+        for (FixedCourseSlotFact fact : facts) {
+            if (!fact.control().hard()) {
+                continue;
+            }
+            factsByClassSlot.computeIfAbsent(
+                    fact.adminClassId() + "-" + fact.dayOfWeek() + "-" + fact.periodNo(),
+                    ignored -> new ArrayList<>()).add(fact);
+        }
+        if (factsByClassSlot.isEmpty()) {
+            return;
+        }
+        Map<Long, L> beforeById = new HashMap<>();
+        base.lessons.forEach(lesson -> beforeById.put(lesson.id, lesson));
+        for (Long lessonId : affectedLessonIds) {
+            L before = beforeById.get(lessonId);
+            L after = afterById.get(lessonId);
+            if (before == null || after == null || Objects.equals(before.periodId, after.periodId)) {
+                continue;
+            }
+            // 1. Vacated a hard fixed slot without leaving another lesson of the same course there.
+            if (before.periodId != null && before.classId != null && before.courseId != null) {
+                PeriodView bp = ctx.periods().get(before.periodId);
+                if (bp != null) {
+                    String csKey = before.classId + "-" + bp.dayOfWeek() + "-" + bp.periodNo();
+                    for (FixedCourseSlotFact fact : factsByClassSlot.getOrDefault(csKey, List.of())) {
+                        if (fact.courseId() != before.courseId) {
+                            continue;
+                        }
+                        String presentKey = before.classId + "-" + before.courseId
+                                + "-" + bp.dayOfWeek() + "-" + bp.periodNo();
+                        String fixedKey = "COURSE_FIXED_SLOT|" + presentKey;
+                        if (!presentAfter.contains(presentKey) && reportedFixedKeys.add(fixedKey)) {
+                            conflicts.add(new Conflict(
+                                    ConstraintType.COURSE_FIXED_SLOT.name(),
+                                    labelClass(ctx, before.classId) + " 的 "
+                                            + labelCourse(ctx, before.courseId) + " 在 "
+                                            + CourseFixedSlotResolver.slotLabel(
+                                                    bp.dayOfWeek(), bp.periodNo())
+                                            + " 设为课程固排，移出后该时段将缺少该课程",
+                                    after.id));
+                        }
+                    }
+                }
+            }
+            // 2. Entered a slot reserved by hard COURSE_FIXED_SLOT for a different course.
+            if (after.periodId != null && after.classId != null) {
+                PeriodView ap = ctx.periods().get(after.periodId);
+                if (ap != null) {
+                    String csKey = after.classId + "-" + ap.dayOfWeek() + "-" + ap.periodNo();
+                    for (FixedCourseSlotFact fact : factsByClassSlot.getOrDefault(csKey, List.of())) {
+                        if (Objects.equals(fact.courseId(), after.courseId)) {
+                            continue;
+                        }
+                        String fixedKey = "COURSE_FIXED_SLOT|" + after.classId + "-"
+                                + fact.courseId() + "-" + ap.dayOfWeek() + "-" + ap.periodNo();
+                        if (reportedFixedKeys.add(fixedKey)) {
+                            conflicts.add(new Conflict(
+                                    ConstraintType.COURSE_FIXED_SLOT.name(),
+                                    labelClass(ctx, after.classId) + " 在 "
+                                            + CourseFixedSlotResolver.slotLabel(
+                                                    ap.dayOfWeek(), ap.periodNo())
+                                            + " 已设为「" + labelCourse(ctx, fact.courseId())
+                                            + "」课程固排，不能排入「"
+                                            + labelCourse(ctx, after.courseId) + "」",
+                                    after.id));
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private static String labelClass(ConstraintContext ctx, Long classId) {
+        ClassView view = classId == null ? null : ctx.classes().get(classId);
+        return view == null ? "该班级" : view.name();
+    }
+
+    private static String labelCourse(ConstraintContext ctx, Long courseId) {
+        CourseView view = courseId == null ? null : ctx.courses().get(courseId);
+        return view == null ? "该课程" : view.name();
     }
 
     /** Local checks report conflicts only; they never gate on the rest of the draft. */
@@ -559,7 +703,8 @@ public class DraftValidator {
                         new ConstraintContext.ClassView(
                                 adminClass.getId(), adminClass.getName(),
                                 adminClass.getStudentCount(),
-                                adminClass.getHeadTeacherId())));
+                                adminClass.getHeadTeacherId(),
+                                adminClass.getGradeId())));
 
         // One snapshot builder for every entry point: the same type rows and entry
         // rows the solver and the substitution verifier read.

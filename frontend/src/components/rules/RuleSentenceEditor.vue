@@ -89,6 +89,38 @@
       </div>
     </div>
 
+    <div v-if="rule && rule.allowCourseScope" class="row">
+      <span class="label">适用范围</span>
+      <div class="value">
+        <el-select
+          :model-value="courseScopeValue"
+          filterable
+          class="object-select"
+          :data-testid="tid('rule-course-scope')"
+          @change="onCourseScopeChange"
+        >
+          <el-option value="school" label="全校" />
+          <el-option-group v-if="(grades ?? []).length > 0" label="指定年级">
+            <el-option
+              v-for="item in grades"
+              :key="`grade-${item.id}`"
+              :label="`年级 · ${item.name}`"
+              :value="`grade:${item.id}`"
+            />
+          </el-option-group>
+          <el-option-group v-if="classes.length > 0" label="指定行政班">
+            <el-option
+              v-for="item in classes"
+              :key="`class-${item.id}`"
+              :label="`班级 · ${item.name}`"
+              :value="`class:${item.id}`"
+            />
+          </el-option-group>
+        </el-select>
+        <span class="hint">留选「全校」对全部年级和班级生效；选年级后新增班级自动生效</span>
+      </div>
+    </div>
+
     <div v-if="rule && rule.amount" class="row">
       <span class="label">数量</span>
       <div class="value">
@@ -101,6 +133,25 @@
           step-strictly
           :data-testid="tid('rule-amount')"
         />
+      </div>
+    </div>
+
+    <div
+      v-if="local.type === 'CLASS_UNAVAILABLE'"
+      class="row"
+    >
+      <span class="label">活动名称</span>
+      <div class="value">
+        <el-input
+          :model-value="local.activityLabel ?? ''"
+          maxlength="30"
+          clearable
+          placeholder="可选，如全体教师会议、班会"
+          class="object-select"
+          :data-testid="tid('rule-activity-label')"
+          @update:model-value="onActivityLabelChange"
+        />
+        <span class="hint">填写后会在草稿和已发布课表/导出中印出名称；留空则仅留空不上课</span>
       </div>
     </div>
 
@@ -169,6 +220,7 @@ const props = defineProps<{
   index: number
   removable: boolean
   teachers: OptionItem[]
+  grades?: OptionItem[]
   classes: OptionItem[]
   courses: OptionItem[]
   days: number[]
@@ -213,6 +265,7 @@ const names = computed<RuleNames>(() => ({
   teacher: (id: number) => props.teachers.find((item) => item.id === id)?.name ?? `教师${id}`,
   course: (id: number) => props.courses.find((item) => item.id === id)?.name ?? `课程${id}`,
   klass: (id: number) => props.classes.find((item) => item.id === id)?.name ?? `班级${id}`,
+  grade: (id: number) => props.grades?.find((item) => item.id === id)?.name ?? `年级${id}`,
   teacherGroup: (id: number) => props.teacherGroups?.find((item) => item.id === id)?.name ?? '教师组',
   courseGroup: (id: number) => props.courseGroups?.find((item) => item.id === id)?.name ?? '课程组',
   timeGroup: (id: number) => props.timeGroups?.find((item) => item.id === id)?.name ?? '时间组',
@@ -302,6 +355,30 @@ const allowTimeGroup = computed(
   () => local.type === null || rule.value?.periods === 'REQUIRED',
 )
 
+const courseScopeValue = computed(() => {
+  if (local.classId !== null) {
+    return `class:${local.classId}`
+  }
+  if (local.gradeId !== null) {
+    return `grade:${local.gradeId}`
+  }
+  return 'school'
+})
+
+function onCourseScopeChange(value: unknown) {
+  const text = typeof value === 'string' ? value : ''
+  if (text.startsWith('grade:')) {
+    local.gradeId = Number(text.slice('grade:'.length))
+    local.classId = null
+  } else if (text.startsWith('class:')) {
+    local.classId = Number(text.slice('class:'.length))
+    local.gradeId = null
+  } else {
+    local.gradeId = null
+    local.classId = null
+  }
+}
+
 /**
  * Applies one subject choice. Every concrete object and group reference is cleared
  * first, so switching from 王老师 to 教导主任 can never leave both in the sentence.
@@ -314,6 +391,7 @@ function setSubject(
   local.subjectKind = kind
   local.exceptionClassIds = []
   local.classId = ids.classId ?? null
+  local.gradeId = null
   local.teacherId = ids.teacherId ?? null
   local.courseId = ids.courseId ?? null
   local.teacherGroupId = ids.teacherGroupId ?? null
@@ -387,8 +465,11 @@ function onTypeChange() {
     return
   }
   const next = RULE_SPECS[local.type]
-  if (next.target !== 'CLASS') {
-    local.classId = null
+  if (!next.allowCourseScope) {
+    local.gradeId = null
+    if (next.target !== 'CLASS') {
+      local.classId = null
+    }
   }
   if (next.target !== 'TEACHER') {
     local.teacherId = null
@@ -415,7 +496,12 @@ function onTypeChange() {
   }
   if (local.type !== CLASS_UNAVAILABLE) {
     local.exceptionClassIds = []
+    local.activityLabel = null
   }
+}
+
+function onActivityLabelChange(value: string) {
+  local.activityLabel = value.trim() === '' ? null : value
 }
 </script>
 

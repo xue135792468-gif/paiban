@@ -9,6 +9,8 @@ import com.paiban.foundation.domain.AdminClass;
 import com.paiban.foundation.domain.AdminClassRepository;
 import com.paiban.foundation.domain.Course;
 import com.paiban.foundation.domain.CourseRepository;
+import com.paiban.foundation.domain.Grade;
+import com.paiban.foundation.domain.GradeRepository;
 import com.paiban.foundation.domain.Period;
 import com.paiban.foundation.domain.PeriodRepository;
 import com.paiban.foundation.domain.Teacher;
@@ -30,7 +32,9 @@ import com.paiban.scheduling.domain.RuleGroupMember;
 import com.paiban.scheduling.domain.RuleGroupMemberRepository;
 import com.paiban.scheduling.domain.RuleGroupRepository;
 import com.paiban.scheduling.domain.RuleGroupType;
+import com.paiban.scheduling.solver.ConstraintParams;
 import com.paiban.scheduling.solver.ConstraintSettings;
+import com.paiban.scheduling.solver.CourseFixedSlotResolver;
 import com.paiban.scheduling.web.ConstraintDtos.ConstraintConfigDto;
 import com.paiban.scheduling.web.ConstraintDtos.ConstraintConfigRequest;
 import com.paiban.scheduling.web.ConstraintDtos.ConstraintEntryDto;
@@ -77,6 +81,7 @@ public class ConstraintConfigService {
     private final CourseRepository courses;
     private final PeriodRepository periods;
     private final AdminClassRepository adminClasses;
+    private final GradeRepository grades;
     private final ConstraintAuditService auditService;
     private final ClassCapacityService capacity;
     private final RuleGroupRepository ruleGroups;
@@ -94,6 +99,7 @@ public class ConstraintConfigService {
             CourseRepository courses,
             PeriodRepository periods,
             AdminClassRepository adminClasses,
+            GradeRepository grades,
             ConstraintAuditService auditService,
             ClassCapacityService capacity,
             RuleGroupRepository ruleGroups,
@@ -109,6 +115,7 @@ public class ConstraintConfigService {
         this.courses = courses;
         this.periods = periods;
         this.adminClasses = adminClasses;
+        this.grades = grades;
         this.auditService = auditService;
         this.capacity = capacity;
         this.ruleGroups = ruleGroups;
@@ -368,8 +375,26 @@ public class ConstraintConfigService {
         if (!refusalErrors(planning).isEmpty()) {
             return List.of();
         }
-        String message = capacity.message(resolved, settingsOf(resolved, planning));
-        return StringUtils.hasText(message) ? List.of(message) : List.of();
+        ConstraintSettings settings = settingsOf(resolved, planning);
+        List<String> warnings = new ArrayList<>();
+        String message = capacity.message(resolved, settings);
+        if (StringUtils.hasText(message)) {
+            warnings.add(message);
+        }
+        if (!settings.requirements(ConstraintType.COURSE_FIXED_SLOT).isEmpty()) {
+            Set<CourseFixedSlotResolver.ClassCourse> offered = capacity.offeredCourses(resolved);
+            if (!offered.isEmpty()) {
+                Map<Long, Long> gradeByClass = capacity.gradeByClass(resolved);
+                Map<Long, String> classNames = new HashMap<>();
+                adminClasses.findBySemesterIdOrderByGradeIdAscNameAsc(resolved)
+                        .forEach(item -> classNames.put(item.getId(), item.getName()));
+                Map<Long, String> courseNames = new HashMap<>();
+                courses.findAll().forEach(item -> courseNames.put(item.getId(), item.getName()));
+                warnings.addAll(CourseFixedSlotResolver.overlapWarnings(
+                        settings, offered, gradeByClass, classNames, courseNames));
+            }
+        }
+        return warnings;
     }
 
     /**
@@ -594,7 +619,8 @@ public class ConstraintConfigService {
     // ------------------------------------------------------------ planning
 
     /** Entry parameter names that point at another aggregate, in report order. */
-    private static final List<String> REFERENCE_FIELDS = List.of("teacherId", "courseId", "classId");
+    private static final List<String> REFERENCE_FIELDS =
+            List.of("teacherId", "courseId", "gradeId", "classId");
 
     record PlannedConfig(ConstraintType type, int weight, boolean hard, boolean enabled,
                          List<PlannedEntry> entries) {}
@@ -634,14 +660,16 @@ public class ConstraintConfigService {
             ConstraintType.MAIN_SUBJECT_MORNING,
             new ScalarSpec("courseId", List.of("beforePeriodNo")));
 
-    /** Periods and administrative classes that exist in the semester being saved. */
-    private record SemesterScope(Set<String> slots, Set<Long> classes) {
+    /** Periods, grades and administrative classes that exist in the semester being saved. */
+    private record SemesterScope(Set<String> slots, Set<Long> classes, Set<Long> grades) {
 
-        SemesterScope(List<Period> periods, List<AdminClass> adminClasses) {
+        SemesterScope(List<Period> periods, List<AdminClass> adminClasses, List<Grade> gradeRows) {
             this(periods.stream()
                     .map(period -> key(period.getDayOfWeek(), period.getPeriodNo()))
                     .collect(java.util.stream.Collectors.toCollection(LinkedHashSet::new)),
                     adminClasses.stream().map(AdminClass::getId)
+                            .collect(java.util.stream.Collectors.toCollection(LinkedHashSet::new)),
+                    gradeRows.stream().map(Grade::getId)
                             .collect(java.util.stream.Collectors.toCollection(LinkedHashSet::new)));
         }
 
@@ -660,6 +688,10 @@ public class ConstraintConfigService {
 
         boolean hasClass(Long classId) {
             return classId != null && classes.contains(classId);
+        }
+
+        boolean hasGrade(Long gradeId) {
+            return gradeId != null && grades.contains(gradeId);
         }
 
         /** True when any day of the semester has at least one period. */
@@ -779,7 +811,8 @@ public class ConstraintConfigService {
     private SemesterScope semesterScope(Long semesterId) {
         return new SemesterScope(
                 periods.findBySemesterIdOrderByDayOfWeekAscPeriodNoAsc(semesterId),
-                adminClasses.findBySemesterIdOrderByGradeIdAscNameAsc(semesterId));
+                adminClasses.findBySemesterIdOrderByGradeIdAscNameAsc(semesterId),
+                grades.findBySemesterIdAndDeletedAtIsNullOrderBySortOrderAscNameAsc(semesterId));
     }
 
     /**
@@ -1128,6 +1161,15 @@ public class ConstraintConfigService {
                 errors.add(location(type, entry.position()) + ": 与第" + previous.position()
                         + " 条属于同一条要求，但启停/必须或尽量/重要程度不一致；"
                         + "同一条要求展开的课节必须共用这些设置");
+                continue;
+            }
+            if (type == ConstraintType.CLASS_UNAVAILABLE
+                    && !java.util.Objects.equals(
+                            ConstraintParams.activityLabel(previous.params()),
+                            ConstraintParams.activityLabel(entry.params()))) {
+                errors.add(location(type, entry.position()) + ": 与第" + previous.position()
+                        + " 条属于同一条要求，但活动名称不一致；"
+                        + "同一条要求展开的课节必须共用活动名称");
             }
         }
     }
@@ -1252,13 +1294,15 @@ public class ConstraintConfigService {
      * read order, so the whole request is rejected instead (ticket-10 spec: duplicate
      * or conflicting thresholds are refused, never silently resolved).
      */
+    private record ThresholdScopeKey(Long objectId, Long groupId, Long gradeId, Long classId) {}
+
     private void rejectDuplicateThresholdScopes(
             ConstraintType type, List<PlannedEntry> planned, List<String> errors) {
         ConstraintType.ThresholdScope scope = type.thresholdScope();
         if (scope == null) {
             return;
         }
-        Map<Long, PlannedEntry> byScope = new LinkedHashMap<>();
+        Map<ThresholdScopeKey, PlannedEntry> byScope = new LinkedHashMap<>();
         for (PlannedEntry entry : planned) {
             if (!entry.enabled()) {
                 continue;
@@ -1268,16 +1312,46 @@ public class ConstraintConfigService {
                 continue;
             }
             Long objectId = ConstraintSettings.longValue(entry.params().get(scope.objectField()));
-            PlannedEntry previous = byScope.putIfAbsent(objectId, entry);
+            Long groupId = thresholdGroupId(type, entry.params());
+            Long gradeId = type.supportsCourseScopeNarrowing()
+                    ? ConstraintSettings.longValue(entry.params().get("gradeId")) : null;
+            Long classId = type.supportsCourseScopeNarrowing()
+                    ? ConstraintSettings.longValue(entry.params().get("classId")) : null;
+            ThresholdScopeKey key = new ThresholdScopeKey(objectId, groupId, gradeId, classId);
+            PlannedEntry previous = byScope.putIfAbsent(key, entry);
             if (previous == null) {
                 continue;
             }
-            String where = objectId == null
-                    ? "全局默认"
-                    : "对象「" + paramLabel(type, scope.objectField()) + "#" + objectId + "」";
+            String where = describeThresholdScope(type, scope, key);
             errors.add(location(type, entry.position()) + ": 与第" + previous.position()
                     + " 条针对同一作用域（" + where + "），同一作用域最多一条阈值");
         }
+    }
+
+    private Long thresholdGroupId(ConstraintType type, Map<String, Object> params) {
+        return switch (type) {
+            case TEACHER_MAX_PER_DAY, TEACHER_MAX_CONSECUTIVE ->
+                    ConstraintSettings.longValue(params.get("teacherGroupId"));
+            case COURSE_MAX_PER_DAY ->
+                    ConstraintSettings.longValue(params.get("courseGroupId"));
+            default -> null;
+        };
+    }
+
+    private String describeThresholdScope(
+            ConstraintType type, ConstraintType.ThresholdScope scope, ThresholdScopeKey key) {
+        String base = key.groupId() != null
+                ? "分组#" + key.groupId()
+                : (key.objectId() == null
+                        ? "全局默认"
+                        : "对象「" + paramLabel(type, scope.objectField()) + "#" + key.objectId() + "」");
+        if (key.classId() != null) {
+            return base + "+行政班#" + key.classId();
+        }
+        if (key.gradeId() != null) {
+            return base + "+年级#" + key.gradeId();
+        }
+        return base;
     }
 
     private void accept(
@@ -1360,16 +1434,24 @@ public class ConstraintConfigService {
         if (spec == null) {
             return;
         }
-        Map<Long, PlannedEntry> byObject = new LinkedHashMap<>();
+        Map<ThresholdScopeKey, PlannedEntry> byObject = new LinkedHashMap<>();
         for (PlannedEntry entry : planned) {
             if (!entry.enabled()) {
                 continue;
             }
             Long objectId = ConstraintSettings.longValue(entry.params().get(spec.objectField()));
-            if (objectId == null) {
+            Long groupId = "courseId".equals(spec.objectField())
+                    ? ConstraintSettings.longValue(entry.params().get("courseGroupId"))
+                    : null;
+            if (objectId == null && groupId == null) {
                 continue;
             }
-            PlannedEntry previous = byObject.putIfAbsent(objectId, entry);
+            Long gradeId = type.supportsCourseScopeNarrowing()
+                    ? ConstraintSettings.longValue(entry.params().get("gradeId")) : null;
+            Long classId = type.supportsCourseScopeNarrowing()
+                    ? ConstraintSettings.longValue(entry.params().get("classId")) : null;
+            ThresholdScopeKey scopeKey = new ThresholdScopeKey(objectId, groupId, gradeId, classId);
+            PlannedEntry previous = byObject.putIfAbsent(scopeKey, entry);
             if (previous == null) {
                 continue;
             }
@@ -1412,7 +1494,8 @@ public class ConstraintConfigService {
         }
         String location = location(type, position);
         switch (type) {
-            case TEACHER_UNAVAILABLE, TEACHER_PREFERRED_SLOT, COURSE_UNAVAILABLE, CLASS_UNAVAILABLE -> {
+            case TEACHER_UNAVAILABLE, TEACHER_PREFERRED_SLOT, COURSE_UNAVAILABLE, CLASS_UNAVAILABLE,
+                    COURSE_FIXED_SLOT -> {
                 // A time group replaces the explicit slot; its members are checked when
                 // the group is edited, not on every rule save.
                 if (!hasTimeGroup(params)) {
@@ -1502,6 +1585,14 @@ public class ConstraintConfigService {
                         .map(row -> ResolvedObject.missing(row.getName(), "行政班属于其他学期（"
                                 + semesterName(row.getSemesterId()) + "），需显式指定当前学期的班级"))
                         .orElseGet(() -> ResolvedObject.missing("行政班不存在或已被删除"));
+            case "gradeId":
+                if (timetable.hasGrade(objectId)) {
+                    return ResolvedObject.present(null);
+                }
+                return grades.findById(objectId)
+                        .map(row -> ResolvedObject.missing(row.getName(), "年级属于其他学期（"
+                                + semesterName(row.getSemesterId()) + "），需显式指定当前学期的年级"))
+                        .orElseGet(() -> ResolvedObject.missing("年级不存在或已被删除"));
             default:
                 return ResolvedObject.present(null);
         }
@@ -1596,7 +1687,16 @@ public class ConstraintConfigService {
                 continue;
             }
             if (param.type() == ParamType.TEXT) {
-                normalized.put(param.name(), value.toString());
+                String trimmed = value.toString().trim();
+                if (!StringUtils.hasText(trimmed)) {
+                    continue;
+                }
+                if (param.max() != null && trimmed.length() > param.max()) {
+                    errors.add(prefix + "参数「" + plainLabel(param.label()) + "」不能超过 "
+                            + param.max() + " 个字符");
+                    continue;
+                }
+                normalized.put(param.name(), trimmed);
                 continue;
             }
             Integer number = asInteger(value);
@@ -1616,6 +1716,11 @@ public class ConstraintConfigService {
                 .filter(key -> type.getParams().stream().noneMatch(param -> param.name().equals(key)))
                 .filter(key -> GROUP_SPECS.stream().noneMatch(spec -> spec.key().equals(key)))
                 .forEach(key -> errors.add(prefix + "未知参数 " + key));
+        if (type.supportsCourseScopeNarrowing()
+                && hasValue(source.get("gradeId"))
+                && hasValue(source.get("classId"))) {
+            errors.add(prefix + "参数「年级」与「行政班」不能同时指定；请只选择其中一个或均留空表示全校");
+        }
         return normalized;
     }
 
@@ -1857,6 +1962,15 @@ public class ConstraintConfigService {
                 reasons.add("行政班已停用：" + item.getName());
             }
         }
+        Long gradeId = ConstraintSettings.longValue(params.get("gradeId"));
+        if (gradeId != null) {
+            Grade item = references.grades().get(gradeId);
+            if (item == null) {
+                reasons.add("年级已删除：#" + gradeId);
+            } else if (!item.isActive() || item.getDeletedAt() != null) {
+                reasons.add("年级已停用：" + item.getName());
+            }
+        }
         Long courseId = ConstraintSettings.longValue(params.get("courseId"));
         if (courseId != null) {
             Course item = references.courses().get(courseId);
@@ -1949,6 +2063,7 @@ public class ConstraintConfigService {
             List<Map<String, Object>> paramRows, Long semesterId) {
         Set<Long> teacherIds = new LinkedHashSet<>();
         Set<Long> classIds = new LinkedHashSet<>();
+        Set<Long> gradeIds = new LinkedHashSet<>();
         Set<Long> courseIds = new LinkedHashSet<>();
         Set<Long> groupIds = new LinkedHashSet<>();
         boolean needsSlots = false;
@@ -1963,6 +2078,10 @@ public class ConstraintConfigService {
             Long classId = ConstraintSettings.longValue(params.get("classId"));
             if (classId != null) {
                 classIds.add(classId);
+            }
+            Long gradeId = ConstraintSettings.longValue(params.get("gradeId"));
+            if (gradeId != null) {
+                gradeIds.add(gradeId);
             }
             Long courseId = ConstraintSettings.longValue(params.get("courseId"));
             if (courseId != null) {
@@ -1999,6 +2118,19 @@ public class ConstraintConfigService {
                 adminClasses.findAllById(classIds).forEach(row -> classById.put(row.getId(), row));
             }
         }
+        Map<Long, Grade> gradeById = new HashMap<>();
+        if (!gradeIds.isEmpty()) {
+            if (semesterId != null) {
+                for (Grade row : grades
+                        .findBySemesterIdAndDeletedAtIsNullOrderBySortOrderAscNameAsc(semesterId)) {
+                    if (gradeIds.contains(row.getId())) {
+                        gradeById.put(row.getId(), row);
+                    }
+                }
+            } else {
+                grades.findAllById(gradeIds).forEach(row -> gradeById.put(row.getId(), row));
+            }
+        }
         Map<Long, Course> courseById = new HashMap<>();
         if (!courseIds.isEmpty()) {
             courses.findAllById(courseIds).forEach(row -> courseById.put(row.getId(), row));
@@ -2028,12 +2160,13 @@ public class ConstraintConfigService {
             }
         }
         return new ReferenceIndex(
-                teacherById, classById, courseById, groupById, emptyGroups, semesterId, slots);
+                teacherById, classById, gradeById, courseById, groupById, emptyGroups, semesterId, slots);
     }
 
     private record ReferenceIndex(
             Map<Long, Teacher> teachers,
             Map<Long, AdminClass> classes,
+            Map<Long, Grade> grades,
             Map<Long, Course> courses,
             Map<Long, RuleGroup> groups,
             Set<Long> emptyGroups,

@@ -4,6 +4,7 @@ import com.paiban.common.web.ApiException;
 import com.paiban.identity.domain.Permissions;
 import com.paiban.timetable.service.TimetablePublishService;
 import com.paiban.timetable.service.TimetableViewService;
+import com.paiban.timetable.web.TimetableDtos.ActivityBlocksDto;
 import com.paiban.timetable.web.TimetableDtos.PublishInfoDto;
 import com.paiban.timetable.web.TimetableDtos.PublishResultDto;
 import com.paiban.timetable.web.TimetableDtos.SchoolTimetableDto;
@@ -85,6 +86,17 @@ public class TimetableController {
             @RequestParam(defaultValue = "latest") String view,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate date) {
         return views.schoolView(view, date);
+    }
+
+    @GetMapping("/timetable/activity-blocks")
+    @PreAuthorize("hasAnyAuthority('" + Permissions.TIMETABLE_VIEW + "', '"
+            + Permissions.TIMETABLE_VIEW_CLASS + "', '" + Permissions.TIMETABLE_VIEW_OWN + "')")
+    public ActivityBlocksDto activityBlocks(Authentication authentication) {
+        return views.activityBlocks(
+                authentication.getName(),
+                has(authentication, Permissions.TIMETABLE_VIEW),
+                has(authentication, Permissions.TIMETABLE_VIEW_CLASS),
+                has(authentication, Permissions.TIMETABLE_VIEW_OWN));
     }
 
     @GetMapping("/timetable/class/{classId}/export/excel")

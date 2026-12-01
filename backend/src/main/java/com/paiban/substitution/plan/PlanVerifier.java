@@ -138,15 +138,16 @@ public final class PlanVerifier {
 
         for (LocalDate date : dates) {
             checkInvariants(date, before.get(date), after.get(date), issues);
-            checkHardRules(snapshot, before.get(date), after.get(date), issues);
+            checkHardRules(snapshot, date, before.get(date), after.get(date), issues);
         }
         checkMovesPreserveLessonData(snapshot, moves, kind, before, issues);
         checkNothingElseChanged(before, after, moves, issues);
 
         int softPenalty = 0;
         for (LocalDate date : dates) {
-            softPenalty += ConstraintChecker.softPenalty(snapshot.context(), views(after.get(date)))
-                    - ConstraintChecker.softPenalty(snapshot.context(), views(before.get(date)));
+            var dayContext = snapshot.contextForDay(date.getDayOfWeek().getValue());
+            softPenalty += ConstraintChecker.softPenalty(dayContext, views(after.get(date)))
+                    - ConstraintChecker.softPenalty(dayContext, views(before.get(date)));
         }
         if (expectedSoftPenalty >= 0 && softPenalty != expectedSoftPenalty) {
             issues.add(new Issue("SOFT_SCORE_MISMATCH",
@@ -241,13 +242,15 @@ public final class PlanVerifier {
     }
 
     private static void checkHardRules(PlanSnapshot snapshot,
+                                       LocalDate date,
                                        List<ScheduledLesson> before,
                                        List<ScheduledLesson> after,
                                        List<Issue> issues) {
+        var dayContext = snapshot.contextForDay(date.getDayOfWeek().getValue());
         List<ConstraintViolation> beforeViolations =
-                ConstraintChecker.checkHardFast(snapshot.context(), views(before));
+                ConstraintChecker.checkHardFast(dayContext, views(before));
         List<ConstraintViolation> afterViolations =
-                ConstraintChecker.checkHardFast(snapshot.context(), views(after));
+                ConstraintChecker.checkHardFast(dayContext, views(after));
         Map<String, Integer> counts = new HashMap<>();
         beforeViolations.forEach(violation -> counts.merge(violationKey(violation), 1, Integer::sum));
         for (ConstraintViolation violation : afterViolations) {

@@ -11,6 +11,9 @@ import com.paiban.scheduling.domain.Assignment;
 import com.paiban.scheduling.domain.AssignmentRepository;
 import com.paiban.scheduling.service.SourceDraftSnapshot.SourceLesson;
 import com.paiban.scheduling.solver.ConstraintSettings;
+import com.paiban.scheduling.solver.CourseFixedSlotResolver;
+import com.paiban.scheduling.solver.CourseFixedSlotResolver.ClassCourse;
+import com.paiban.scheduling.solver.CourseFixedSlotResolver.FixedCourseSlotFact;
 import com.paiban.scheduling.solver.Lesson;
 import com.paiban.scheduling.solver.PeriodSlot;
 import com.paiban.scheduling.solver.TimetableSolution;
@@ -20,6 +23,7 @@ import java.util.Comparator;
 import java.util.Deque;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -122,7 +126,8 @@ public class TimetableProblemBuilder {
                             teacher == null ? null : teacher.subject(),
                             course != null && course.allowConsecutive(),
                             studentCount,
-                            index);
+                            index,
+                            adminClass == null ? null : adminClass.gradeId());
                     // A fixed fact, not a user lock: the period may not move, but the new
                     // draft does not inherit a "locked" marker the user never set.
                     lesson.setPeriod(slot);
@@ -144,7 +149,8 @@ public class TimetableProblemBuilder {
                         teacher == null ? null : teacher.subject(),
                         course != null && course.allowConsecutive(),
                         studentCount,
-                        index);
+                        index,
+                        adminClass == null ? null : adminClass.gradeId());
                 if (baselinePeriods != null && !baselinePeriods.isEmpty()) {
                     PeriodSlot proposed = baselinePeriods.poll();
                     if (!settings.classUnavailable(assignment.getAdminClassId(),
@@ -156,7 +162,9 @@ public class TimetableProblemBuilder {
             }
         }
         return new BuiltProblem(
-                new TimetableSolution(lessons, context.periodSlots()),
+                new TimetableSolution(
+                        lessons, context.periodSlots(),
+                        fixedCourseSlots(settings, assignments, context)),
                 seed.source());
     }
 
@@ -220,7 +228,8 @@ public class TimetableProblemBuilder {
                             teacher == null ? null : teacher.subject(),
                             course != null && course.allowConsecutive(),
                             row.studentCount(),
-                            index);
+                            index,
+                            adminClass == null ? null : adminClass.gradeId());
                     lesson.setPeriod(slot);
                     lesson.setLockedPeriodId(slot.getId());
                     lesson.setLocked(row.locked());
@@ -239,7 +248,8 @@ public class TimetableProblemBuilder {
                         teacher == null ? null : teacher.subject(),
                         course != null && course.allowConsecutive(),
                         row.studentCount(),
-                        index);
+                        index,
+                        adminClass == null ? null : adminClass.gradeId());
                 if (row.locked()) {
                     if (slot == null) {
                         throw new IllegalStateException(
@@ -259,7 +269,9 @@ public class TimetableProblemBuilder {
             }
         }
         return new BuiltProblem(
-                new TimetableSolution(lessons, context.periodSlots()),
+                new TimetableSolution(
+                        lessons, context.periodSlots(),
+                        fixedCourseSlots(settings, assignments, context)),
                 "SOURCE_DRAFT");
     }
 
@@ -381,5 +393,23 @@ public class TimetableProblemBuilder {
         Map<Long, PeriodSlot> periodById = new HashMap<>();
         periodSlots.forEach(slot -> periodById.put(slot.getId(), slot));
         return new Context(periodSlots, classes, courses, teachers, periodById);
+    }
+
+    private List<FixedCourseSlotFact> fixedCourseSlots(
+            ConstraintSettings settings, List<Assignment> assignments, Context context) {
+        Set<ClassCourse> offered = new LinkedHashSet<>();
+        for (Assignment assignment : assignments) {
+            if (assignment.getAdminClassId() != null && assignment.getCourseId() != null
+                    && assignment.getWeeklyLessons() > 0) {
+                offered.add(new ClassCourse(assignment.getAdminClassId(), assignment.getCourseId()));
+            }
+        }
+        Map<Long, Long> gradeByClass = new HashMap<>();
+        context.classes().forEach((classId, dto) -> {
+            if (dto.gradeId() != null) {
+                gradeByClass.put(classId, dto.gradeId());
+            }
+        });
+        return CourseFixedSlotResolver.resolve(settings, offered, gradeByClass);
     }
 }

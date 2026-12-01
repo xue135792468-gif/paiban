@@ -10,6 +10,7 @@
  */
 import {
   CLASS_UNAVAILABLE,
+  COURSE_FIXED_SLOT,
   COURSE_UNAVAILABLE,
   MAIN_SUBJECT_MORNING,
   PE_LAST_PERIOD_AVOID,
@@ -139,6 +140,7 @@ const NEGATIVE_TYPES = new Set<RuleType>([
 const POSITIVE_TYPES = new Set<RuleType>([
   TEACHER_PREFERRED_SLOT,
   MAIN_SUBJECT_MORNING,
+  COURSE_FIXED_SLOT,
 ])
 
 interface Slot {
@@ -182,25 +184,11 @@ export function findRuleConflicts(cards: RuleCard[], context: ConflictContext): 
     const slot = parseSlot(key)
     for (const neg of negatives) {
       for (const pos of positives) {
-        const pairKey = `${neg.sentence.key}|${pos.sentence.key}`
-        let draft = drafts.get(pairKey)
-        if (!draft) {
-          draft = {
-            first: sideOf(neg, context),
-            second: sideOf(pos, context),
-            members: [],
-            memberKeys: new Set(),
-            slots: new Map(),
-          }
-          drafts.set(pairKey, draft)
-        }
-        addMember(draft, neg.member)
-        addMember(draft, pos.member)
-        // Keyed by time, not by object: one slot shared by five teachers is still one slot.
-        draft.slots.set(`${slot.dayOfWeek}|${slot.periodNo}`, slot)
+        appendPairConflict(drafts, neg, pos, [neg.member, pos.member], slot, context)
       }
     }
   }
+  appendCourseFixedSlotConflicts(cards, negative, context, drafts)
   return Array.from(drafts.values()).map((draft) => ({
     first: draft.first,
     second: draft.second,
@@ -210,6 +198,159 @@ export function findRuleConflicts(cards: RuleCard[], context: ConflictContext): 
         left.dayOfWeek - right.dayOfWeek || left.periodNo - right.periodNo)
       .map(([, slot]) => `${weekdayLabel(slot.dayOfWeek)}第${slot.periodNo}节`),
   }))
+}
+
+function appendPairConflict(
+  drafts: Map<string, ConflictDraft>,
+  firstEntry: SideEntry,
+  secondEntry: SideEntry,
+  members: RuleConflictMember[],
+  slot: Slot,
+  context: ConflictContext,
+): void {
+  const pairKey = `${firstEntry.sentence.key}|${secondEntry.sentence.key}`
+  let draft = drafts.get(pairKey)
+  if (!draft) {
+    draft = {
+      first: sideOf(firstEntry, context),
+      second: sideOf(secondEntry, context),
+      members: [],
+      memberKeys: new Set(),
+      slots: new Map(),
+    }
+    drafts.set(pairKey, draft)
+  }
+  for (const member of members) {
+    addMember(draft, member)
+  }
+  // Keyed by time, not by object: one slot shared by five teachers is still one slot.
+  draft.slots.set(`${slot.dayOfWeek}|${slot.periodNo}`, slot)
+}
+
+function appendCourseFixedSlotConflicts(
+  cards: RuleCard[],
+  negative: Map<string, SideEntry[]>,
+  context: ConflictContext,
+  drafts: Map<string, ConflictDraft>,
+): void {
+  const fixedEntries: Array<{ entry: SideEntry; courses: number[]; slots: Slot[] }> = []
+  for (const card of cards) {
+    if (!card.enabled) {
+      continue
+    }
+    for (const sentence of card.sentences) {
+      if (!sentence.enabled || sentence.type !== COURSE_FIXED_SLOT || !isHard(sentence)) {
+        continue
+      }
+      const courses = objectsOf(sentence, context).map((obj) => obj.id)
+      const slots = slotsOf(sentence, context)
+      if (courses.length === 0 || slots.length === 0) {
+        continue
+      }
+      const primaryCourse = courses[0]
+      const entry: SideEntry = {
+        cardKey: card.key,
+        sentence,
+        member: memberOf(target('COURSE', primaryCourse), context.names),
+      }
+      fixedEntries.push({ entry, courses, slots })
+      const classIds = sentence.classId !== null
+        ? [sentence.classId]
+        : (sentence.gradeId === null ? context.allClassIds : [])
+      for (const slot of slots) {
+        if (classIds.length > 0) {
+          for (const classId of classIds) {
+            const negs = negative.get(`CLASS:${classId}|${slot.dayOfWeek}|${slot.periodNo}`)
+            if (!negs) {
+              continue
+            }
+            for (const neg of negs) {
+              if (neg.sentence.type === CLASS_UNAVAILABLE) {
+                appendPairConflict(drafts, neg, entry, [neg.member], slot, context)
+              }
+            }
+          }
+        } else {
+          // Grade-scoped fixed slot: flag only whole-school CLASS_UNAVAILABLE since grade->class map isn't in ConflictContext.
+          for (const classId of context.allClassIds) {
+            const negs = negative.get(`CLASS:${classId}|${slot.dayOfWeek}|${slot.periodNo}`)
+            if (!negs) {
+              continue
+            }
+            for (const neg of negs) {
+              if (neg.sentence.type === CLASS_UNAVAILABLE && neg.sentence.classId === null) {
+                appendPairConflict(drafts, neg, entry, [neg.member], slot, context)
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+  for (let i = 0; i < fixedEntries.length; i++) {
+    const left = fixedEntries[i]
+    const leftSlots = new Set(left.slots.map((s) => slotKey(s.dayOfWeek, s.periodNo)))
+    for (let j = i + 1; j < fixedEntries.length; j++) {
+      const right = fixedEntries[j]
+      if (!coursesCompete(left.courses, right.courses)) {
+        continue
+      }
+      const sharedClasses = overlappingScopeMembers(left.entry.sentence, right.entry.sentence, context)
+      if (sharedClasses === null) {
+        continue
+      }
+      for (const slot of right.slots) {
+        if (!leftSlots.has(slotKey(slot.dayOfWeek, slot.periodNo))) {
+          continue
+        }
+        const members: RuleConflictMember[] = [
+          ...sharedClasses,
+          ...left.courses.map((id) => memberOf(target('COURSE', id), context.names)),
+          ...right.courses.map((id) => memberOf(target('COURSE', id), context.names)),
+        ]
+        appendPairConflict(drafts, left.entry, right.entry, members, slot, context)
+      }
+    }
+  }
+}
+
+function coursesCompete(left: number[], right: number[]): boolean {
+  for (const a of left) {
+    for (const b of right) {
+      if (a !== b) {
+        return true
+      }
+    }
+  }
+  return false
+}
+
+function overlappingScopeMembers(
+  left: RuleSentence,
+  right: RuleSentence,
+  context: ConflictContext,
+): RuleConflictMember[] | null {
+  if (left.classId !== null && right.classId !== null) {
+    return left.classId === right.classId
+      ? [memberOf(target('CLASS', left.classId), context.names)]
+      : null
+  }
+  if (left.classId !== null && right.classId === null && right.gradeId === null) {
+    return [memberOf(target('CLASS', left.classId), context.names)]
+  }
+  if (right.classId !== null && left.classId === null && left.gradeId === null) {
+    return [memberOf(target('CLASS', right.classId), context.names)]
+  }
+  if (left.gradeId !== null && right.gradeId !== null && left.classId === null && right.classId === null) {
+    return left.gradeId === right.gradeId ? [] : null
+  }
+  if ((left.classId === null && left.gradeId === null)
+      || (right.classId === null && right.gradeId === null)) {
+    return []
+  }
+  // One has gradeId and the other has classId: can overlap conservatively only if same grade isn't ruled out,
+  // avoid false positives when grade-class mapping isn't present.
+  return null
 }
 
 /** The dialog body: one block per conflict, at most `limit` blocks plus a count. */

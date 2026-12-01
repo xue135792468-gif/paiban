@@ -520,6 +520,350 @@ class ConstraintProposalIntegrationTest extends ApiIntegrationTest {
                 .when().get("/api/constraint-audits").then().statusCode(403);
     }
 
+    @Test
+    void richContextInjectsGroupsTimetableGradesActiveCoursesAndRulesWithoutPii() {
+        String token = adminToken();
+        long semesterId = semesterWithPeriods(token);
+        String suffix = TestData.suffix();
+        long gradeId = TestData.grade(token, semesterId, "高一" + suffix);
+
+        Response headTeacherResp = as(token)
+                .body(Map.of("name", "班主任王" + suffix, "employeeNo", "EMP-" + suffix,
+                        "phone", "13800138000", "email", "secret@school.edu", "subject", "语文"))
+                .when().post("/api/teachers");
+        headTeacherResp.then().statusCode(200);
+        long headTeacherId = headTeacherResp.jsonPath().getLong("id");
+
+        Response classResp = as(token).queryParam("semesterId", semesterId)
+                .body(Map.of("gradeId", gradeId, "name", "高一1班" + suffix,
+                        "studentCount", 45, "headTeacherId", headTeacherId))
+                .when().post("/api/classes");
+        classResp.then().statusCode(200);
+        long classId = classResp.jsonPath().getLong("id");
+
+        long mathId = TestData.course(token, "数学" + suffix);
+        long unusedSportId = TestData.course(token, "体育未开课" + suffix);
+        as(token).queryParam("semesterId", semesterId)
+                .body(Map.of("classId", classId, "courseId", mathId,
+                        "teacherId", headTeacherId, "weeklyLessons", 5))
+                .when().post("/api/assignments").then().statusCode(200);
+
+        as(token).body(Map.of("type", "COURSE", "name", "艺术组" + suffix,
+                        "members", List.of(Map.of("courseId", unusedSportId))))
+                .when().post("/api/rule-groups").then().statusCode(200);
+
+        saveWithAudit(token, semesterId, 0L, null, List.of(), List.of(
+                Map.of("type", "CLASS_UNAVAILABLE", "weight", 100, "hard", true, "enabled", true,
+                        "entries", List.of(Map.of("params", Map.of(
+                                "dayOfWeek", 3, "periodNo", 7, "activityLabel", "教研例会"))))))
+                .then().statusCode(200);
+
+        gateway.respond = ok("{\"proposals\":[]}");
+        long runId = generate(token, semesterId, "run-context-" + suffix, "查看上下文")
+                .jsonPath().getLong("id");
+
+        Response detail = as(token).when().get("/api/constraint-proposals/" + runId)
+                .then().statusCode(200).extract().response();
+        String ctx = detail.jsonPath().getString("contextJson");
+
+        // No PII or internal identifiers leaked to model context
+        assertThat(ctx)
+                .doesNotContain("13800138000")
+                .doesNotContain("secret@school.edu")
+                .doesNotContain("EMP-" + suffix)
+                .doesNotContain("phone")
+                .doesNotContain("email");
+
+        // Complete grounding context present
+        assertThat(ctx)
+                .contains("班主任王" + suffix)
+                .contains("高一" + suffix)
+                .contains("高一1班" + suffix)
+                .contains("startTime")
+                .contains("endTime")
+                .contains("08:00")
+                .contains("班主任")
+                .contains("高一" + suffix + "班主任")
+                .contains("艺术组" + suffix)
+                .contains("上午")
+                .contains("下午")
+                .contains("教研例会");
+
+        List<String> activeCourses = io.restassured.path.json.JsonPath.from(ctx)
+                .getList("activeCourseNames");
+        assertThat(activeCourses).contains("数学" + suffix).doesNotContain("体育未开课" + suffix);
+        List<String> summary = io.restassured.path.json.JsonPath.from(ctx)
+                .getList("existingConstraintsSummary");
+        assertThat(summary).anyMatch(line -> line.contains("教研例会"));
+    }
+
+    @Test
+    void homeroomDualPathRoutesInactiveCourseAndConvertsViaResolveWithoutCallingModel() {
+        String token = adminToken();
+        long semesterId = semesterWithPeriods(token);
+        String suffix = TestData.suffix();
+        long gradeId = TestData.grade(token, semesterId, "七年级" + suffix);
+        long classId = TestData.adminClass(token, semesterId, gradeId, "七1班" + suffix);
+        long teacherId = TestData.teacher(token, "李华" + suffix);
+        String homeroomCourse = "班会" + suffix;
+
+        String rawModelJson = """
+                {"proposals":[{"sourceText":"每周一第7节固定为班会课","type":"COURSE_FIXED_SLOT",
+                "strength":"HARD","status":"READY","courseName":"%s","days":[1],"periods":[7]}]}"""
+                .formatted(homeroomCourse);
+        gateway.respond = ok(rawModelJson);
+
+        Response run = generate(token, semesterId, "run-homeroom-missing-" + suffix, "每周一第7节固定为班会课");
+        long runId = run.jsonPath().getLong("id");
+
+        run.then().statusCode(200)
+                .body("proposals[0].status", equalTo("NEEDS_INPUT"))
+                .body("proposals[0].diagnosticCategory", equalTo("MISSING_DATA"))
+                .body("proposals[0].entries", hasSize(0))
+                .body("proposals[0].actions", hasSize(2))
+                .body("proposals[0].actions[0].kind", equalTo("CONVERT_TO_FIXED_ACTIVITY"))
+                .body("proposals[0].actions[1].kind", equalTo("KEEP_GUIDANCE"));
+
+        String stateBefore = as(token).queryParam("semesterId", semesterId)
+                .when().get("/api/constraints/state").then().statusCode(200).extract().asString();
+
+        // Convert to fixed activity block via /resolve -> READY with activityLabel, 0 extra LLM calls
+        Response resolved = as(token).body(Map.of(
+                        "proposalId", "p1",
+                        "targetType", "CLASS_UNAVAILABLE"))
+                .when().post("/api/constraint-proposals/" + runId + "/resolve")
+                .then().statusCode(200).extract().response();
+
+        resolved.then()
+                .body("type", equalTo("CLASS_UNAVAILABLE"))
+                .body("status", equalTo("READY"))
+                .body("entries", hasSize(1))
+                .body("entries[0].params.dayOfWeek", equalTo(1))
+                .body("entries[0].params.periodNo", equalTo(7));
+        assertThat(resolved.jsonPath().getString("entries[0].params.activityLabel")).isEqualTo(homeroomCourse);
+        assertThat(gateway.calls).hasSize(1);
+        assertThat(runs.findById(runId).orElseThrow().getModelContent()).isEqualTo(rawModelJson);
+        assertThat(as(token).queryParam("semesterId", semesterId)
+                .when().get("/api/constraints/state").then().statusCode(200).extract().asString())
+                .isEqualTo(stateBefore);
+
+        // When the course DOES have an assignment, COURSE_FIXED_SLOT is directly READY
+        long courseId = TestData.course(token, homeroomCourse);
+        as(token).queryParam("semesterId", semesterId)
+                .body(Map.of("classId", classId, "courseId", courseId,
+                        "teacherId", teacherId, "weeklyLessons", 1))
+                .when().post("/api/assignments").then().statusCode(200);
+
+        Response activeRun = generate(token, semesterId, "run-homeroom-active-" + suffix, "每周一第7节固定为班会课");
+        activeRun.then().statusCode(200)
+                .body("proposals[0].type", equalTo("COURSE_FIXED_SLOT"))
+                .body("proposals[0].status", equalTo("READY"))
+                .body("proposals[0].entries", hasSize(1))
+                .body("proposals[0].entries[0].params.courseId", equalTo((int) courseId));
+    }
+
+    @Test
+    void inlineRuleGroupCreationAndExtendedResolveSupportAllParametersIdempotently() {
+        String token = adminToken();
+        long semesterId = semesterWithPeriods(token);
+        String suffix = TestData.suffix();
+        long gradeId = TestData.grade(token, semesterId, "九年级" + suffix);
+        long c1 = TestData.adminClass(token, semesterId, gradeId, "九1班" + suffix);
+        long c2 = TestData.adminClass(token, semesterId, gradeId, "九2班" + suffix);
+        long t1 = TestData.teacher(token, "行政甲" + suffix);
+        long t2 = TestData.teacher(token, "行政乙" + suffix);
+        long mathId = TestData.course(token, "数学" + suffix);
+        as(token).queryParam("semesterId", semesterId)
+                .body(Map.of("classId", c1, "courseId", mathId, "teacherId", t1, "weeklyLessons", 5))
+                .when().post("/api/assignments").then().statusCode(200);
+
+        String groupName = "行政" + suffix;
+        String rawModel = """
+                {"proposals":[
+                  {"sourceText":"所有行政周五上午不安排上课","type":"TEACHER_UNAVAILABLE",
+                   "strength":"HARD","status":"NEEDS_INPUT","teacherGroupName":"%s",
+                   "days":[5],"timeGroupName":"上午"},
+                  {"sourceText":"数学周三第1节","type":"COURSE_FIXED_SLOT",
+                   "strength":"HARD","status":"NEEDS_INPUT","courseName":"%s"},
+                  {"sourceText":"全校周五第7节全体活动","type":"CLASS_UNAVAILABLE",
+                   "strength":"HARD","status":"READY","days":[5],"periods":[7]}
+                ]}""".formatted(groupName, "数学" + suffix);
+        gateway.respond = ok(rawModel);
+
+        Response run = generate(token, semesterId, "run-group-resolve-" + suffix, "多条原地补齐");
+        long runId = run.jsonPath().getLong("id");
+
+        run.then().statusCode(200)
+                .body("proposals[0].status", equalTo("NEEDS_INPUT"))
+                .body("proposals[0].diagnosticCategory", equalTo("MISSING_DEFINITION_OR_AMBIGUOUS"))
+                .body("proposals[0].actions[0].kind", equalTo("CREATE_RULE_GROUP"))
+                .body("proposals[0].actions[0].groupType", equalTo("TEACHER"))
+                .body("proposals[0].actions[0].suggestedName", equalTo(groupName));
+
+        // Create the teacher group via /api/rule-groups and /resolve without another model call
+        long teacherGroupId = as(token).body(Map.of("type", "TEACHER", "name", groupName,
+                        "members", List.of(Map.of("teacherId", t1), Map.of("teacherId", t2))))
+                .when().post("/api/rule-groups").then().statusCode(200).extract().jsonPath().getLong("id");
+
+        Response resolvedGroup1 = as(token).body(Map.of(
+                        "proposalId", "p1",
+                        "teacherGroupId", teacherGroupId))
+                .when().post("/api/constraint-proposals/" + runId + "/resolve")
+                .then().statusCode(200).extract().response();
+        Response resolvedGroup2 = as(token).body(Map.of(
+                        "proposalId", "p1",
+                        "teacherGroupId", teacherGroupId))
+                .when().post("/api/constraint-proposals/" + runId + "/resolve")
+                .then().statusCode(200).extract().response();
+
+        resolvedGroup1.then()
+                .body("status", equalTo("READY"))
+                .body("entries", hasSize(4));
+        assertThat(resolvedGroup1.jsonPath().getList("entries.params.teacherGroupId"))
+                .allMatch(v -> ((Number) v).longValue() == teacherGroupId);
+        assertThat(resolvedGroup2.asString()).isEqualTo(resolvedGroup1.asString());
+
+        // Resolve p2 with gradeId + timeGroupId + strength=SOFT
+        List<Map<String, Object>> timeGroups = as(token).queryParam("type", "TIME")
+                .queryParam("semesterId", semesterId)
+                .when().get("/api/rule-groups").then().statusCode(200).extract().jsonPath().getList("$");
+        long morningTimeGroupId = ((Number) timeGroups.stream()
+                .filter(g -> "上午".equals(g.get("name")))
+                .findFirst().orElseThrow().get("id")).longValue();
+
+        Response resolvedCourseScope = as(token).body(Map.of(
+                        "proposalId", "p2",
+                        "gradeId", gradeId,
+                        "timeGroupId", morningTimeGroupId,
+                        "strength", "SOFT"))
+                .when().post("/api/constraint-proposals/" + runId + "/resolve")
+                .then().statusCode(200).extract().response();
+        resolvedCourseScope.then()
+                .body("status", equalTo("READY"))
+                .body("effectiveHard", equalTo(false))
+                .body("entries", hasSize(1))
+                .body("entries[0].params.gradeId", equalTo((int) gradeId))
+                .body("entries[0].params.timeGroupId", equalTo((int) morningTimeGroupId));
+
+        // Resolve p3 with exceptClassIds + activityLabel
+        Response resolvedExcept = as(token).body(Map.of(
+                        "proposalId", "p3",
+                        "exceptClassIds", List.of(c2),
+                        "activityLabel", "年级大扫除"))
+                .when().post("/api/constraint-proposals/" + runId + "/resolve")
+                .then().statusCode(200).extract().response();
+        resolvedExcept.then()
+                .body("status", equalTo("READY"))
+                .body("entries", hasSize(1))
+                .body("entries[0].params.classId", equalTo((int) c1))
+                .body("entries[0].params.activityLabel", equalTo("年级大扫除"));
+
+        // Non-whitelisted targetType conversion is rejected
+        as(token).body(Map.of("proposalId", "p1", "targetType", "CLASS_UNAVAILABLE"))
+                .when().post("/api/constraint-proposals/" + runId + "/resolve")
+                .then().statusCode(400);
+
+        assertThat(gateway.calls).hasSize(1);
+        assertThat(runs.findById(runId).orElseThrow().getModelContent()).isEqualTo(rawModel);
+    }
+
+    @Test
+    void fourDiagnosticCategoriesAndActiveRuleContradictionDetection() {
+        String token = adminToken();
+        long semesterId = semesterWithPeriods(token);
+        String suffix = TestData.suffix();
+        long gradeId = TestData.grade(token, semesterId, "八年级" + suffix);
+        long classId = TestData.adminClass(token, semesterId, gradeId, "八1班" + suffix);
+        long mathId = TestData.course(token, "数学" + suffix);
+        long t1 = TestData.teacher(token, "张伟甲" + suffix);
+        TestData.teacher(token, "张伟乙" + suffix);
+        as(token).queryParam("semesterId", semesterId)
+                .body(Map.of("classId", classId, "courseId", mathId, "teacherId", t1, "weeklyLessons", 4))
+                .when().post("/api/assignments").then().statusCode(200);
+
+        // Save an active whole-school CLASS_UNAVAILABLE on Fri P7
+        saveWithAudit(token, semesterId, 0L, null, List.of(), List.of(
+                Map.of("type", "CLASS_UNAVAILABLE", "weight", 100, "hard", true, "enabled", true,
+                        "entries", List.of(Map.of("params", Map.of(
+                                "dayOfWeek", 5, "periodNo", 7, "activityLabel", "全体教师会议"))))))
+                .then().statusCode(200);
+
+        gateway.respond = ok("""
+                {"proposals":[
+                  {"sourceText":"周一第7节固定班会","type":"COURSE_FIXED_SLOT","strength":"HARD",
+                   "status":"READY","courseName":"班会","days":[1],"periods":[7]},
+                  {"sourceText":"张老师周三下午不排","type":"TEACHER_UNAVAILABLE","strength":"HARD",
+                   "status":"READY","teacherName":"张老师","days":[3],"periods":[5]},
+                  {"sourceText":"体育必须在操场上且操场同时最多2个班","type":"COURSE_REQUIRED_ROOM_TYPE",
+                   "strength":"INHERIT","status":"UNSUPPORTED","reason":"系统不支持操场并发限制"},
+                  {"sourceText":"数学周五第7节固排","type":"COURSE_FIXED_SLOT","strength":"HARD",
+                   "status":"READY","courseName":"%s","days":[5],"periods":[7]}
+                ]}""".formatted("数学" + suffix));
+
+        Response run = generate(token, semesterId, "run-4diag-" + suffix, "四类诊断");
+        run.then().statusCode(200)
+                .body("proposals", hasSize(4))
+                .body("proposals[0].status", equalTo("NEEDS_INPUT"))
+                .body("proposals[0].diagnosticCategory", equalTo("MISSING_DATA"))
+                .body("proposals[1].status", equalTo("NEEDS_INPUT"))
+                .body("proposals[1].diagnosticCategory", equalTo("MISSING_DEFINITION_OR_AMBIGUOUS"))
+                .body("proposals[2].status", equalTo("UNSUPPORTED"))
+                .body("proposals[2].diagnosticCategory", equalTo("OUT_OF_CAPABILITY"))
+                .body("proposals[3].status", equalTo("INVALID"))
+                .body("proposals[3].diagnosticCategory", equalTo("CONFLICT_WITH_SCHEDULE_OR_RULES"))
+                .body("proposals[3].reason", containsString("每周不上课时段"));
+    }
+
+    @Test
+    void equivalentOralCompilationAndFixedActivityCanBeSavedIntoConstraintConfigs() {
+        String token = adminToken();
+        long semesterId = semesterWithPeriods(token);
+        String suffix = TestData.suffix();
+        long musicId = TestData.course(token, "音乐" + suffix);
+        long artId = TestData.course(token, "美术" + suffix);
+        String courseGroupName = "音体美" + suffix;
+        long cgId = as(token).body(Map.of("type", "COURSE", "name", courseGroupName,
+                        "members", List.of(Map.of("courseId", musicId), Map.of("courseId", artId))))
+                .when().post("/api/rule-groups").then().statusCode(200).extract().jsonPath().getLong("id");
+
+        gateway.respond = ok("""
+                {"proposals":[
+                  {"sourceText":"每周五第7节固定为全体教师会议","type":"CLASS_UNAVAILABLE",
+                   "strength":"HARD","status":"READY","days":[5],"periods":[7],
+                   "activityLabel":"全体教师会议"},
+                  {"sourceText":"音体美尽量排下午","type":"COURSE_UNAVAILABLE",
+                   "strength":"SOFT","status":"READY","courseGroupName":"%s",
+                   "timeGroupName":"上午","allDays":true,
+                   "equivalenceNote":"尽量排下午等价编译为上午时段尽量禁排"}
+                ]}""".formatted(courseGroupName));
+
+        Response run = generate(token, semesterId, "run-equiv-save-" + suffix,
+                "每周五第7节固定为全体教师会议；音体美尽量排下午");
+        run.then().statusCode(200)
+                .body("proposals", hasSize(2))
+                .body("proposals[0].status", equalTo("READY"))
+                .body("proposals[0].entries[0].params.activityLabel", equalTo("全体教师会议"))
+                .body("proposals[1].status", equalTo("READY"))
+                .body("proposals[1].effectiveHard", equalTo(false))
+                .body("proposals[1].entries[0].params.courseGroupId", equalTo((int) cgId));
+        assertThat(run.jsonPath().getString("proposals[1].equivalenceNote")).contains("上午");
+
+        long runId = run.jsonPath().getLong("id");
+        List<Map<String, Object>> p0Entries = run.jsonPath().getList("proposals[0].entries");
+        List<Map<String, Object>> p1Entries = run.jsonPath().getList("proposals[1].entries");
+
+        saveWithAudit(token, semesterId, 0L, runId,
+                List.of(Map.of("proposalId", "p1", "action", "ADDED", "type", "CLASS_UNAVAILABLE",
+                                "reason", "确认加入", "entries", List.of(p0Entries.get(0).get("params"))),
+                        Map.of("proposalId", "p2", "action", "ADDED", "type", "COURSE_UNAVAILABLE",
+                                "reason", "确认加入", "entries", List.of(p1Entries.get(0).get("params")))),
+                List.of(Map.of("type", "CLASS_UNAVAILABLE", "weight", 100, "hard", true,
+                                "enabled", true, "entries", p0Entries),
+                        Map.of("type", "COURSE_UNAVAILABLE", "weight", 100, "hard", false,
+                                "enabled", true, "entries", p1Entries)))
+                .then().statusCode(200);
+    }
+
     private Response saveWithAudit(
             String token, long semesterId, Long baseVersion, Long runId,
             List<Map<String, Object>> decisions, List<Map<String, Object>> configs) {

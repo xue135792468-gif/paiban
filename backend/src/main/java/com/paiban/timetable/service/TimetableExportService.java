@@ -22,6 +22,10 @@ import com.paiban.foundation.domain.PeriodRepository;
 import com.paiban.foundation.domain.Teacher;
 import com.paiban.foundation.domain.TeacherRepository;
 import com.paiban.foundation.service.SemesterService;
+import com.paiban.scheduling.service.FixedActivityResolver;
+import com.paiban.scheduling.service.FixedActivityResolver.ClassActivityBlock;
+import com.paiban.scheduling.service.FixedActivityResolver.ResolvedActivityBlocks;
+import com.paiban.scheduling.service.FixedActivityResolver.TeacherActivityBlock;
 import com.paiban.timetable.web.TimetableDtos.TimetableEntryDto;
 import java.awt.Color;
 import java.io.ByteArrayOutputStream;
@@ -45,13 +49,18 @@ import org.apache.poi.xssf.usermodel.XSSFWorkbook;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.util.StringUtils;
 
 /** Excel and PDF export of the merged timetable view. */
 @Service
 public class TimetableExportService {
 
     public record Cell(Long classId, Long courseId, String courseName, String teacherName,
-                       String color) {}
+                       String color, boolean activityBlock) {
+        public Cell(Long classId, Long courseId, String courseName, String teacherName, String color) {
+            this(classId, courseId, courseName, teacherName, color, false);
+        }
+    }
 
     public record Grid(String title, List<Integer> days, List<Row> rows, Map<String, Cell> cells) {}
 
@@ -69,6 +78,7 @@ public class TimetableExportService {
     private final CourseRepository courses;
     private final TeacherRepository teachers;
     private final PeriodRepository periods;
+    private final FixedActivityResolver fixedActivities;
     private final String pdfFontPath;
 
     public TimetableExportService(
@@ -79,6 +89,7 @@ public class TimetableExportService {
             CourseRepository courses,
             TeacherRepository teachers,
             PeriodRepository periods,
+            FixedActivityResolver fixedActivities,
             @Value("${paiban.export.pdf-font-path:}") String pdfFontPath) {
         this.views = views;
         this.semesters = semesters;
@@ -87,6 +98,7 @@ public class TimetableExportService {
         this.courses = courses;
         this.teachers = teachers;
         this.periods = periods;
+        this.fixedActivities = fixedActivities;
         this.pdfFontPath = pdfFontPath;
     }
 
@@ -154,6 +166,9 @@ public class TimetableExportService {
                         pdfCell.setMinimumHeight(34);
                         if (cell == null) {
                             pdfCell.setPhrase(new Phrase("", bodyFont));
+                        } else if (cell.activityBlock()) {
+                            pdfCell.setPhrase(new Phrase(cell.courseName(), bodyFont));
+                            pdfCell.setBackgroundColor(new Color(241, 243, 245));
                         } else {
                             pdfCell.setPhrase(new Phrase(
                                     cell.courseName() + "\n" + nullSafe(cell.teacherName()), bodyFont));
@@ -247,6 +262,7 @@ public class TimetableExportService {
         bodyStyle.setBorderRight(BorderStyle.THIN);
 
         Map<String, CellStyle> courseStyles = new HashMap<>();
+        CellStyle activityStyle = activityCellStyle(workbook);
         int rowIndex = 3;
         for (Row row : grid.rows()) {
             var excelRow = sheet.createRow(rowIndex);
@@ -260,6 +276,9 @@ public class TimetableExportService {
                 if (cell == null) {
                     excelCell.setCellValue("");
                     excelCell.setCellStyle(bodyStyle);
+                } else if (cell.activityBlock()) {
+                    excelCell.setCellValue(cell.courseName());
+                    excelCell.setCellStyle(activityStyle);
                 } else {
                     excelCell.setCellValue(cell.courseName() + "\n" + nullSafe(cell.teacherName()));
                     CellStyle style = courseStyles.computeIfAbsent(
@@ -278,7 +297,8 @@ public class TimetableExportService {
             String runKey = null;
             for (int r = 0; r < grid.rows().size(); r++) {
                 Cell cell = grid.cells().get(day + "-" + grid.rows().get(r).periodNo());
-                String key = cell == null ? null : cell.classId() + "-" + cell.courseId();
+                String key = (cell == null || cell.activityBlock())
+                        ? null : cell.classId() + "-" + cell.courseId();
                 if (key != null && key.equals(runKey)) {
                     continue;
                 }
@@ -300,6 +320,20 @@ public class TimetableExportService {
             sheet.setColumnWidth(i, 22 * 256);
         }
         sheet.createFreezePane(1, 3);
+    }
+
+    private CellStyle activityCellStyle(XSSFWorkbook workbook) {
+        XSSFCellStyle style = workbook.createCellStyle();
+        style.setWrapText(true);
+        style.setAlignment(HorizontalAlignment.CENTER);
+        style.setVerticalAlignment(VerticalAlignment.CENTER);
+        style.setBorderBottom(BorderStyle.THIN);
+        style.setBorderTop(BorderStyle.THIN);
+        style.setBorderLeft(BorderStyle.THIN);
+        style.setBorderRight(BorderStyle.THIN);
+        style.setFillForegroundColor(new XSSFColor(new byte[]{(byte) 241, (byte) 243, (byte) 245}, null));
+        style.setFillPattern(FillPatternType.SOLID_FOREGROUND);
+        return style;
     }
 
     private CellStyle courseStyle(XSSFWorkbook workbook, String color, Long courseId) {
@@ -327,18 +361,21 @@ public class TimetableExportService {
                 .sorted()
                 .toList();
 
+        ResolvedActivityBlocks resolvedActivities = fixedActivities.resolveForSemester(semesterId);
         return switch (scope) {
             case "class" -> {
                 AdminClass adminClass = adminClasses.findById(id)
                         .orElseThrow(() -> ApiException.notFound("班级不存在: " + id));
                 yield List.of(buildGrid(adminClass.getName() + " 课表", days, rows,
-                        views.classView(id, view, date)));
+                        views.classView(id, view, date),
+                        classActivitySlots(resolvedActivities.classBlocks(), id)));
             }
             case "teacher" -> {
                 Teacher teacher = teachers.findById(id)
                         .orElseThrow(() -> ApiException.notFound("教师不存在: " + id));
                 yield List.of(buildGrid(teacher.getName() + " 课表", days, rows,
-                        views.teacherView(id, view, date)));
+                        views.teacherView(id, view, date),
+                        teacherActivitySlots(resolvedActivities.teacherBlocks())));
             }
             case "school" -> {
                 List<Grid> result = new ArrayList<>();
@@ -353,12 +390,34 @@ public class TimetableExportService {
                         .toList();
                 for (AdminClass adminClass : classes) {
                     result.add(buildGrid(adminClass.getName() + " 课表", days, rows,
-                            byClass.getOrDefault(adminClass.getId(), List.of())));
+                            byClass.getOrDefault(adminClass.getId(), List.of()),
+                            classActivitySlots(resolvedActivities.classBlocks(), adminClass.getId())));
                 }
                 yield result;
             }
             default -> throw ApiException.badRequest("不支持的导出范围: " + scope);
         };
+    }
+
+    private static Map<String, String> classActivitySlots(
+            List<ClassActivityBlock> blocks, Long classId) {
+        Map<String, String> map = new LinkedHashMap<>();
+        for (ClassActivityBlock block : blocks) {
+            if (classId.equals(block.classId()) && StringUtils.hasText(block.activityLabel())) {
+                map.put(block.dayOfWeek() + "-" + block.periodNo(), block.activityLabel());
+            }
+        }
+        return map;
+    }
+
+    private static Map<String, String> teacherActivitySlots(List<TeacherActivityBlock> blocks) {
+        Map<String, String> map = new LinkedHashMap<>();
+        for (TeacherActivityBlock block : blocks) {
+            if (StringUtils.hasText(block.activityLabel())) {
+                map.put(block.dayOfWeek() + "-" + block.periodNo(), block.activityLabel());
+            }
+        }
+        return map;
     }
 
     private List<Row> buildRows(List<Period> periodList) {
@@ -374,20 +433,38 @@ public class TimetableExportService {
         return new ArrayList<>(map.values());
     }
 
-    private Grid buildGrid(String title, List<Integer> days, List<Row> rows, List<TimetableEntryDto> entries) {
+    private Grid buildGrid(
+            String title,
+            List<Integer> days,
+            List<Row> rows,
+            List<TimetableEntryDto> entries,
+            Map<String, String> activitySlots) {
         Map<String, Cell> cells = new HashMap<>();
         Map<Long, Course> courseMap = new HashMap<>();
         courses.findAll().forEach(course -> courseMap.put(course.getId(), course));
         for (TimetableEntryDto entry : entries) {
             Course course = courseMap.get(entry.courseId());
+            String key = entry.dayOfWeek() + "-" + entry.periodNo();
+            String conflictLabel = activitySlots.get(key);
+            String teacherMeta = entry.teacherName();
+            if (StringUtils.hasText(conflictLabel)) {
+                teacherMeta = (StringUtils.hasText(teacherMeta) ? teacherMeta + " " : "")
+                        + "（占位冲突：" + conflictLabel + "）";
+            }
             cells.put(
-                    entry.dayOfWeek() + "-" + entry.periodNo(),
+                    key,
                     new Cell(
                             entry.classId(),
                             entry.courseId(),
                             entry.courseName(),
-                            entry.teacherName(),
-                            course == null ? null : course.getColor()));
+                            teacherMeta,
+                            course == null ? null : course.getColor(),
+                            false));
+        }
+        for (Map.Entry<String, String> activity : activitySlots.entrySet()) {
+            cells.putIfAbsent(
+                    activity.getKey(),
+                    new Cell(null, null, activity.getValue(), null, null, true));
         }
         return new Grid(title, days, rows, cells);
     }
