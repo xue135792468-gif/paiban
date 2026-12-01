@@ -77,7 +77,7 @@
       <div
         v-if="index < stages.length - 1"
         class="flow-connector"
-        :class="`connector-${connectorTone(stage.status)}`"
+        :class="`connector-${statusMeta(stage.status).tone}`"
         aria-hidden="true"
       >
         <span class="connector-shaft" />
@@ -88,8 +88,8 @@
 </template>
 
 <script setup lang="ts">
-import type { PipelineStageDto, StageStatus } from '@/stores/pipeline'
-import { statusMeta, type ToneKind } from './pipelineUi'
+import type { PipelineStageDto } from '@/stores/pipeline'
+import { statusMeta } from './pipelineUi'
 
 defineProps<{
   stages: PipelineStageDto[]
@@ -100,13 +100,6 @@ const emit = defineEmits<{
   select: [key: string]
   navigate: [route: string]
 }>()
-
-function connectorTone(status: StageStatus): ToneKind {
-  if (status === 'DONE') return 'green'
-  if (status === 'ERROR' || status === 'BLOCKED') return 'red'
-  if (status === 'READY' || status === 'WARNING' || status === 'RUNNING') return 'amber'
-  return 'grey'
-}
 
 function onSubNodeClick(stageKey: string) {
   emit('select', stageKey)

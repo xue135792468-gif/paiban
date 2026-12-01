@@ -20,6 +20,14 @@
 
         <div v-if="stage.primaryAction" class="panel-actions">
           <el-button
+            v-if="publishDraftRoute"
+            plain
+            data-testid="publish-draft-edit-action"
+            @click="$emit('navigate', publishDraftRoute)"
+          >
+            进入草稿微调
+          </el-button>
+          <el-button
             type="primary"
             :disabled="stage.primaryAction.disabled"
             :title="stage.primaryAction.disabledReason || undefined"
@@ -31,6 +39,14 @@
         </div>
       </div>
     </template>
+
+    <div
+      v-if="publishedAtLabel"
+      class="publish-meta"
+      data-testid="publish-timestamp"
+    >
+      最近发布时间：{{ publishedAtLabel }}
+    </div>
 
     <div
       v-if="stage.primaryAction?.disabled && stage.primaryAction.disabledReason"
@@ -107,6 +123,24 @@ defineEmits<{
 
 const meta = computed(() => statusMeta(props.stage.status))
 const groups = computed(() => groupDiagnosticsBySeverity(props.stage.diagnostics))
+
+const publishedAtLabel = computed(() => {
+  if (props.stage.key !== 'publish' || props.stage.status !== 'DONE') return ''
+  const raw = props.stage.metrics?.publishedAt
+  if (typeof raw !== 'string' || !raw.trim()) return ''
+  const date = new Date(raw)
+  return Number.isNaN(date.getTime())
+    ? raw
+    : date.toLocaleString('zh-CN', { hour12: false })
+})
+
+const publishDraftRoute = computed(() => {
+  if (props.stage.key !== 'publish' || props.stage.status !== 'DONE') return ''
+  const draftId = props.stage.metrics?.latestDraftId ?? props.stage.metrics?.publishedDraftId
+  return typeof draftId === 'number' || typeof draftId === 'string'
+    ? `/workbench/drafts/${draftId}`
+    : ''
+})
 </script>
 
 <style scoped>
@@ -145,6 +179,15 @@ h3 {
   display: flex;
   align-items: center;
   gap: 8px;
+}
+.publish-meta {
+  margin-bottom: 12px;
+  padding: 8px 12px;
+  border-radius: 8px;
+  background: #f0fdf4;
+  border: 1px solid #bbf7d0;
+  color: #166534;
+  font-size: 13px;
 }
 .blocked-banner {
   margin-bottom: 14px;

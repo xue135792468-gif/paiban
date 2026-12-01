@@ -666,6 +666,8 @@ public class SchedulingPipelineService {
         }
 
         boolean publishable = validation != null && validation.publishable();
+        // When an earlier draft is already published, a newer draft's publishable() is false due to
+        // SEMESTER_ALREADY_PUBLISHED; validation.valid() still verifies all content blockers (empty/unscheduled/invalid/hard).
         boolean alreadyPublished = activePublish.isPresent()
                 && (activePublish.get().getDraftId().equals(latestDraft.getId())
                         || (validation != null && validation.valid()));

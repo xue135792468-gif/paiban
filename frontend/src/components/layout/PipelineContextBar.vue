@@ -16,11 +16,11 @@
         type="button"
         class="stage-pill"
         :data-status="stage.status"
-        :title="`${stage.title}：${statusText(stage.status)}`"
+        :title="`${stage.title}：${statusMeta(stage.status).label}`"
         data-testid="pipeline-stage-pill"
         @click="router.push({ path: '/', query: { stage: stage.key } })"
       >
-        <span class="status-dot" :class="dotClass(stage.status)" />
+        <span class="status-dot" :class="`dot-${statusMeta(stage.status).tone}`" />
         <span>{{ stage.title }}</span>
       </button>
     </div>
@@ -30,6 +30,7 @@
 <script setup lang="ts">
 import { computed, onMounted, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
+import { statusMeta } from '@/components/pipeline/pipelineUi'
 import { canAccessSchedulingPipeline } from '@/constants/permissions'
 import { useAuthStore } from '@/stores/auth'
 import { usePipelineStore, type StageStatus } from '@/stores/pipeline'
@@ -40,16 +41,6 @@ const DEFAULT_STAGES: Array<{ key: string; title: string }> = [
   { key: 'scheduling', title: '自动排课' },
   { key: 'publish', title: '微调发布' },
 ]
-
-const STATUS_LABELS: Record<StageStatus, string> = {
-  DONE: '已完成',
-  READY: '就绪',
-  WARNING: '需留意',
-  ERROR: '有错误',
-  BLOCKED: '已阻断',
-  RUNNING: '进行中',
-  PENDING: '未开始',
-}
 
 const auth = useAuthStore()
 const pipelineStore = usePipelineStore()
@@ -71,17 +62,6 @@ const stages = computed(() => {
     }
   })
 })
-
-function dotClass(status: StageStatus): string {
-  if (status === 'DONE') return 'dot-green'
-  if (status === 'ERROR' || status === 'BLOCKED') return 'dot-red'
-  if (status === 'READY' || status === 'WARNING' || status === 'RUNNING') return 'dot-amber'
-  return 'dot-grey'
-}
-
-function statusText(status: StageStatus): string {
-  return STATUS_LABELS[status] ?? '未开始'
-}
 
 function ensurePipelineLoaded() {
   if (visible.value && pipelineStore.data == null && !pipelineStore.loading) {

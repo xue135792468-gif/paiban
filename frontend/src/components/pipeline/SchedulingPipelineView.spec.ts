@@ -358,7 +358,7 @@ const publishedPipeline: PipelineDto = {
       description: '',
       status: 'DONE',
       summary: '已发布全校基线课表',
-      metrics: {},
+      metrics: { publishedAt: '2026-12-01T12:00:00Z', publishedDraftId: 5, latestDraftId: 5 },
       subNodes: [],
       diagnostics: [
         { code: 'TIMETABLE_PUBLISHED', severity: 'OK', title: '基线课表已发布', message: '全校基线课表已发布，教师与班级可查看课表或发起调代课' },
@@ -511,6 +511,12 @@ describe('SchedulingPipelineView', () => {
     const panel = wrapper.get('[data-testid="pipeline-diagnostics"]')
     expect(panel.find('[data-testid="diagnostics-group-ok"]').exists()).toBe(true)
     expect(panel.text()).toContain('基线课表已发布')
+    expect(panel.get('[data-testid="publish-timestamp"]').text()).toContain('最近发布时间：')
+    expect(panel.get('[data-testid="publish-draft-edit-action"]').text()).toContain('进入草稿微调')
+
+    await panel.get('[data-testid="publish-draft-edit-action"]').trigger('click')
+    await flushPromises()
+    expect(router.currentRoute.value.fullPath).toBe('/workbench/drafts/5')
 
     httpMock.get.mockClear()
     await router.push('/?stage=rules')

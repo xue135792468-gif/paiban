@@ -53,6 +53,7 @@
       <div v-if="modes[item.rawName] === 'REPLACE_EXISTING'" class="resolution-input">
         <el-select
           :model-value="selectedIds[item.rawName]"
+          :data-testid="`placeholder-select-${item.rawName}`"
           filterable
           clearable
           :disabled="disabled || !realTeachers.length"

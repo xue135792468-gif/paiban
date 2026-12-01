@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { apiCall, apiLogin, newContext, SUPER_ADMIN, trackBrowserErrors, uiLogin } from './helpers'
+import { apiCall, apiLogin, newContext, pickOption, SUPER_ADMIN, trackBrowserErrors, uiLogin } from './helpers'
 import { buildWorkbookXlsx } from './xlsx'
 
 test('双工作表任课表预演支持占位教师双路径与批量替换闭环', async ({ page }, testInfo) => {
@@ -10,6 +10,7 @@ test('双工作表任课表预演支持占位教师双路径与批量替换闭�
   const grade2Name = `八年级${suffix}`
   const realTeacher1 = `张真实${suffix}`
   const realTeacher2 = `王信息${suffix}`
+  const placeholderName = `信息技术${suffix}`
   const course1 = `语文${suffix}`
   const course2 = `信息科技${suffix}`
 
@@ -36,7 +37,7 @@ test('双工作表任课表预演支持占位教师双路径与批量替换闭�
         name: '各班级教师任课表',
         rows: [
           ['班级', '人数', '班主任', course1, course2],
-          ['1', '42', realTeacher1, realTeacher1, '信息技术'],
+          ['1', '42', realTeacher1, realTeacher1, placeholderName],
         ],
       },
     ])
@@ -66,7 +67,7 @@ test('双工作表任课表预演支持占位教师双路径与批量替换闭�
     const matrix = page.getByRole('region', { name: '任课表', exact: true })
     await expect(matrix.getByText('这个年级还没有行政班')).toBeVisible()
 
-    // 路径 1：上传双 Sheet → 预演识别「信息技术」→ 当场替换为已有真实教师 → 更新预演 → 确认导入
+    // 路径 1：上传双 Sheet → 预演识别占位名 → 当场替换为已有真实教师 → 更新预演 → 确认导入
     await matrix.getByRole('button', { name: '导入', exact: true }).click()
     const upload = page.getByRole('dialog', { name: '导入任课表 Excel' })
     await upload.getByLabel('选择 Excel 文件').setInputFiles({
@@ -76,18 +77,13 @@ test('双工作表任课表预演支持占位教师双路径与批量替换闭�
     })
     await upload.getByRole('button', { name: '预演', exact: true }).click()
 
-    const placeholderCard = upload.getByTestId('placeholder-item-信息技术')
+    const placeholderCard = upload.getByTestId(`placeholder-item-${placeholderName}`)
     await expect(placeholderCard).toBeVisible()
     await expect(upload.getByText('待填写周课时数')).toHaveCount(0)
-    await expect(upload.getByRole('row', { name: new RegExp(`${grade1Name}（1）班`) })).toContainText(`${course2} · 信息技术 · 2 节`)
+    await expect(upload.getByRole('row', { name: new RegExp(`${grade1Name}（1）班`) })).toContainText(`${course2} · ${placeholderName} · 2 节`)
     await expect(upload.getByRole('button', { name: '确认导入' })).toBeDisabled()
 
-    await placeholderCard.locator('.el-select').click()
-    const existingTeacherDropdown = page.locator('.el-select-dropdown:visible').last()
-    const targetOption = existingTeacherDropdown.getByText(realTeacher2, { exact: true }).first()
-    await expect(targetOption).toBeVisible()
-    await targetOption.evaluate((el) => (el as HTMLElement).click())
-    await expect(existingTeacherDropdown).toBeHidden()
+    await pickOption(placeholderCard, `placeholder-select-${placeholderName}`, realTeacher2)
 
     await upload.getByRole('button', { name: '更新预演' }).click()
     await expect(upload.getByRole('button', { name: '确认导入' })).toBeEnabled()
@@ -100,12 +96,7 @@ test('双工作表任课表预演支持占位教师双路径与批量替换闭�
     await expect(matrix.getByRole('button', { name: '批量替换占位教师' })).toHaveCount(0)
 
     // 路径 2：切换至八年级 → 上传双 Sheet → 选择按占位教师先导入 → 核对黄标与提示条 → 一键批量替换为真实教师
-    await matrix.locator('label', { hasText: '年级' }).locator('.el-select').click()
-    const gradeDropdown = page.locator('.el-select-dropdown:visible').last()
-    const grade2Option = gradeDropdown.getByText(grade2Name, { exact: true }).first()
-    await expect(grade2Option).toBeVisible()
-    await grade2Option.evaluate((el) => (el as HTMLElement).click())
-    await expect(gradeDropdown).toBeHidden()
+    await pickOption(matrix, 'matrix-grade-select', grade2Name)
     await expect(matrix.getByText('这个年级还没有行政班')).toBeVisible()
 
     await matrix.getByRole('button', { name: '导入', exact: true }).click()
@@ -123,7 +114,7 @@ test('双工作表任课表预演支持占位教师双路径与批量替换闭�
     await expect(upload).toBeHidden()
 
     const class2Name = `${grade2Name}（1）班`
-    const placeholderCell = matrix.getByRole('button', { name: `${class2Name} · ${course2} · 信息技术` })
+    const placeholderCell = matrix.getByRole('button', { name: `${class2Name} · ${course2} · ${placeholderName}` })
     await expect(placeholderCell).toBeVisible()
     await expect(placeholderCell).toContainText('占位')
     await expect(matrix.getByRole('button', { name: '批量替换占位教师' })).toBeVisible()
@@ -136,20 +127,15 @@ test('双工作表任课表预演支持占位教师双路径与批量替换闭�
       'get',
       '/teachers/options',
     )
-    const placeholderTeacher = teachersList.find((item) => item.name === '信息技术')
+    const placeholderTeacher = teachersList.find((item) => item.name === placeholderName)
     expect(placeholderTeacher?.placeholder).toBe(true)
     await page.goto(`/data/teaching-matrix?semesterId=${semesterId}&gradeId=${grade2.id}&highlightTeacherId=${placeholderTeacher!.id}`)
-    await expect(matrix.locator('button.is-highlighted-cell')).toContainText('信息技术')
+    await expect(matrix.locator('button.is-highlighted-cell')).toContainText(placeholderName)
 
     await matrix.getByRole('button', { name: '批量替换占位教师' }).click()
     const replaceDialog = page.getByRole('dialog', { name: '批量替换占位教师' })
     await expect(replaceDialog).toBeVisible()
-    await replaceDialog.locator('.el-select').nth(1).click()
-    const replaceDropdown = page.locator('.el-select-dropdown:visible').last()
-    const replaceTarget = replaceDropdown.getByText(realTeacher2, { exact: true }).first()
-    await expect(replaceTarget).toBeVisible()
-    await replaceTarget.evaluate((el) => (el as HTMLElement).click())
-    await expect(replaceDropdown).toBeHidden()
+    await pickOption(replaceDialog, 'replace-target-teacher', realTeacher2)
     await replaceDialog.getByRole('button', { name: '确认替换' }).click()
     await expect(replaceDialog).toBeHidden()
 

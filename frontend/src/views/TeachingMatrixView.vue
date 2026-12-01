@@ -9,7 +9,7 @@
       </label>
       <label>
         年级
-        <el-select v-model="gradeId" aria-label="年级">
+        <el-select v-model="gradeId" data-testid="matrix-grade-select" aria-label="年级">
           <el-option v-for="item in grades" :key="item.id" :value="item.id" :label="item.name" />
         </el-select>
       </label>

@@ -29,6 +29,7 @@
       <el-form-item label="替换为真实教师">
         <el-select
           v-model="targetTeacherId"
+          data-testid="replace-target-teacher"
           filterable
           :disabled="saving || !realTeachers.length"
           aria-label="选择目标真实教师"
