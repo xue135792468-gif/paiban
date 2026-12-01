@@ -55,6 +55,9 @@ describe('导航落地页按权限解析', () => {
     expect(dataLandingPath((permission) => permission === 'foundation:manage')).toBe(
       '/data/teachers',
     )
+    expect(dataLandingPath((permission) => permission === 'assignment:manage')).toBe(
+      '/data/teaching-matrix',
+    )
     expect(dataLandingPath((permission) => permission === 'assignment:view:own')).toBe(
       '/data/assignments',
     )
@@ -71,14 +74,25 @@ describe('导航落地页按权限解析', () => {
 })
 
 describe('侧边导航可见性', () => {
-  it('管理员七项全在，且落地页就是本体', () => {
+  it('管理员分为「排课主流程」和「数据与系统」两组，移除 AI 助手', () => {
+    const groups = visibleMenuGroups(reader(ADMIN))
+    expect(groups.map((g) => g.title)).toEqual(['排课主流程', '数据与系统'])
+    expect(groups[0].items.map((item) => [item.label, item.path])).toEqual([
+      ['排课流程', '/'],
+      ['课表工作台', '/workbench'],
+      ['排课规则', '/rules'],
+      ['调代课', '/substitution'],
+    ])
+    expect(groups[1].items.map((item) => [item.label, item.path])).toEqual([
+      ['数据管理', '/data'],
+      ['设置', '/settings'],
+    ])
     expect(targets(ADMIN)).toEqual({
       '/': '/',
       '/workbench': '/workbench',
-      '/substitution': '/substitution',
       '/rules': '/rules',
+      '/substitution': '/substitution',
       '/data': '/data/semesters',
-      '/ai': '/ai',
       '/settings': '/settings',
     })
   })
@@ -113,14 +127,13 @@ describe('侧边导航可见性', () => {
     expect(targets(['substitution:view'])).toEqual({ '/': '/' })
   })
 
-  it('保持一级入口的稳定锚点供新手教程与 e2e 定位', () => {
+  it('保持一级入口的稳定锚点供 e2e 定位', () => {
     expect(MENU_GROUPS.flatMap((group) => group.items).map((item) => item.path)).toEqual([
       '/',
       '/workbench',
-      '/substitution',
       '/rules',
+      '/substitution',
       '/data',
-      '/ai',
       '/settings',
     ])
   })

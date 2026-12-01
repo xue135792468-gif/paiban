@@ -51,11 +51,27 @@ describe('DataImportView', () => {
     expect(wrapper.find('[data-testid="ai-pane"]').exists()).toBe(true)
   })
 
-  it('未配置 AI 时只给引导，不加载目标卡片', async () => {
-    const { wrapper } = await mountImport('/data/import?target=teacher', false)
+  it('未配置 AI 时只给引导，不加载目标卡片，并指向 /settings/ai', async () => {
+    const { wrapper, router } = await mountImport('/data/import?target=teacher', false)
     expect(wrapper.find('[data-testid="ai-pane"]').exists()).toBe(false)
-    expect(wrapper.get('[data-testid="ai-not-configured"]').text()).toContain('去 AI 助手配置')
+    expect(wrapper.get('[data-testid="ai-not-configured"]').text()).toContain('去 AI 配置')
     expect(wrapper.get('[data-testid="ai-not-configured"]').text()).toContain('返回手动导入')
+    const goAiBtn = wrapper
+      .get('[data-testid="ai-not-configured"]')
+      .findAll('button')
+      .find((btn) => btn.text().includes('去 AI 配置'))
+    await goAiBtn!.trigger('click')
+    await flushPromises()
+    expect(router.currentRoute.value.path).toBe('/settings/ai')
+  })
+
+  it('页头提供「管理导入配方」次要入口跳转 /data/recipes', async () => {
+    const { wrapper, router } = await mountImport('/data/import', false)
+    const recipesBtn = wrapper.get('[data-testid="manage-recipes-button"]')
+    expect(recipesBtn.text()).toContain('管理导入配方')
+    await recipesBtn.trigger('click')
+    await flushPromises()
+    expect(router.currentRoute.value.path).toBe('/data/recipes')
   })
 
   it('旧手动入口直接进入手动模式', async () => {

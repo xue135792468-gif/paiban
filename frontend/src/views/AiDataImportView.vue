@@ -16,7 +16,7 @@
 
     <el-alert
       v-if="!embedded && !configured"
-      title="请先在「AI 助手」中配置供应商与模型，然后回到本页导入。"
+      title="请先在「设置 → AI 配置」中配置供应商与模型，然后回到本页导入。"
       type="warning"
       show-icon
       :closable="false"

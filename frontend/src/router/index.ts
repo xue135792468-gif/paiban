@@ -44,7 +44,7 @@ export const routes: RouteRecordRaw[] = [
         path: '',
         name: 'home',
         component: () => import('@/views/HomeView.vue'),
-        meta: { title: '总览' },
+        meta: { title: '排课流程' },
       },
 
       // 1. 课表工作台：草稿与排课 + 课表。
@@ -182,13 +182,8 @@ export const routes: RouteRecordRaw[] = [
         ],
       },
 
-      // 5. AI 助手。
-      {
-        path: 'ai',
-        name: 'ai-providers',
-        component: () => import('@/views/AiProvidersView.vue'),
-        meta: { title: 'AI 助手', permission: 'settings:manage' },
-      },
+      // 5. 旧 AI 助手入口兼容重定向至设置页签。
+      { path: 'ai', redirect: '/settings/ai' },
 
       // 6. 设置。
       {
@@ -201,6 +196,12 @@ export const routes: RouteRecordRaw[] = [
             name: 'settings',
             component: () => import('@/views/SettingsView.vue'),
             meta: { title: '设置', permission: 'settings:manage' },
+          },
+          {
+            path: 'ai',
+            name: 'settings-ai',
+            component: () => import('@/views/SettingsAiView.vue'),
+            meta: { title: 'AI 配置', permission: 'settings:manage' },
           },
           {
             path: 'users',
@@ -227,13 +228,8 @@ export const routes: RouteRecordRaw[] = [
       // 旧的高级入口已下线：所有规则都在规则页，旧书签直接回到 `/rules`。
       { path: 'rules/advanced', redirect: '/rules' },
 
-      // 系统页：保留路由，但不再出现在一级导航。
-      {
-        path: 'onboarding',
-        name: 'onboarding',
-        component: () => import('@/views/OnboardingView.vue'),
-        meta: { title: '初始化向导', permission: 'onboarding:manage' },
-      },
+      // 旧初始化向导已由首页排课流程总控台取代，旧书签重定向回首页。
+      { path: 'onboarding', redirect: '/' },
 
       // 旧路由兼容重定向（必须排在兜底 catch-all 之前）。
       { path: 'admin/semesters', redirect: '/data/semesters' },
@@ -271,7 +267,7 @@ export const routes: RouteRecordRaw[] = [
       },
       { path: 'substitutions/workbench', redirect: '/substitution' },
       { path: 'admin/constraints', redirect: '/rules' },
-      { path: 'admin/ai-providers', redirect: '/ai' },
+      { path: 'admin/ai-providers', redirect: '/settings/ai' },
       { path: 'admin/settings', redirect: '/settings/general' },
       { path: 'admin/users', redirect: '/settings/users' },
     ],

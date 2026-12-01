@@ -14,6 +14,7 @@
         </el-select>
       </label>
       <div class="matrix-actions">
+        <el-button plain data-testid="matrix-list-view" @click="router?.push('/data/assignments')">列表视图</el-button>
         <el-button :disabled="!context" @click="openImport">导入</el-button>
         <el-button :disabled="!context" :loading="downloading === 'template'" @click="download('template')">下载模板</el-button>
         <el-button :disabled="!context" :loading="downloading === 'export'" @click="download('export')">导出</el-button>
@@ -119,7 +120,8 @@
 
 <script setup lang="ts">
 import { computed, nextTick, onMounted, ref, watch } from 'vue'
-import { useRoute } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
+import { getActivePinia } from 'pinia'
 import { ElMessage } from 'element-plus'
 import { http } from '@/api/http'
 import { serverMessage } from '@/api/errors'
@@ -139,6 +141,8 @@ import {
   type TeacherOption,
 } from '@/teachingMatrix/matrix'
 
+import { usePipelineStore } from '@/stores/pipeline'
+
 interface Option { id: number; name: string }
 interface Semester extends Option { current: boolean; active: boolean }
 interface Grade extends Option { active: boolean }
@@ -153,7 +157,13 @@ function parseQueryId(raw: unknown): number | undefined {
 }
 
 const route = useRoute()
+const router = useRouter()
 const rootEl = ref<HTMLElement>()
+function refreshPipelineSummary() {
+  if (getActivePinia()) {
+    void usePipelineStore().refresh()
+  }
+}
 const semesters = ref<Semester[]>([])
 const grades = ref<Grade[]>([])
 const teachers = ref<TeacherOption[]>([])
@@ -293,6 +303,7 @@ function openImport() {
 function afterImport() {
   importSelection.value = undefined
   void reload()
+  refreshPipelineSummary()
 }
 
 function openReplacePlaceholder(teacherId?: number) {
@@ -303,6 +314,7 @@ function openReplacePlaceholder(teacherId?: number) {
 function afterReplacePlaceholder() {
   replaceDialogOpen.value = false
   void reload()
+  refreshPipelineSummary()
 }
 
 async function download(mode: 'template' | 'export') {
@@ -324,6 +336,7 @@ function openCell(adminClass: MatrixClass, cell: MatrixCell) {
 function afterSave() {
   editing.value = undefined
   void reload()
+  refreshPipelineSummary()
 }
 
 function confirmDeletion() {
@@ -350,6 +363,7 @@ async function undo(batch: PendingDeletion) {
     await restoreDeletion(batch.id)
     dismiss(batch.id)
     await reload()
+    refreshPipelineSummary()
   } catch (cause) {
     ElMessage.error(serverMessage(cause, '撤销失败'))
   } finally {

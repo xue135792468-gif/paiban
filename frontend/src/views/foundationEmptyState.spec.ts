@@ -82,6 +82,18 @@ describe('无学期的工具栏与空态', () => {
     })
     const wrapper = await mountView(AssignmentsView, ['assignment:manage'])
     expect(wrapper.text()).not.toContain('授课任务 = 行政班 + 课程 + 每周节数 + 任课教师')
+    expect(wrapper.find('[data-testid="assignments-matrix-view"]').text()).toContain('返回任课表')
+    wrapper.unmount()
+  })
+
+  it('无 assignment:manage 权限的教师不显示返回任课表按钮', async () => {
+    httpMock.get.mockImplementation((url: string) => {
+      if (url === '/semesters') return Promise.resolve({ data: [SEMESTER] })
+      if (url === '/semesters/current') return Promise.resolve({ status: 200, data: SEMESTER })
+      return Promise.resolve({ data: [] })
+    })
+    const wrapper = await mountView(AssignmentsView, ['assignment:view:own'])
+    expect(wrapper.find('[data-testid="assignments-matrix-view"]').exists()).toBe(false)
     wrapper.unmount()
   })
 })

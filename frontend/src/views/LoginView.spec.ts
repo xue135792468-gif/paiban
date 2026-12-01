@@ -309,37 +309,6 @@ describe('LoginView: 钉钉免登原因码说明页与管理员密码入口', ()
     expect(localStorage.getItem('paiban_user')).toContain('超管老师')
     wrapper.unmount()
   })
-  it('钉钉免登已拿到会话但落地检查未返回时切到密码入口，旧落地不得把用户带离密码页', async () => {
-    installFakeDingTalk('code-landing')
-    httpMock.post.mockResolvedValueOnce({
-      data: { token: 'dingtalk-session-token', user: { ...ADMIN_USER, loginType: 'DINGTALK' } },
-    })
-    const status = deferred<{ data: { showWizard: boolean } }>()
-    httpMock.get.mockImplementation((url: string) => {
-      if (url === '/auth/dingtalk/config') {
-        return Promise.resolve({ data: { enabled: true, corpId: 'ding-corp-1' } })
-      }
-      if (url === '/onboarding/status') {
-        return status.promise
-      }
-      return Promise.resolve({ data: {} })
-    })
-
-    const { wrapper, router } = await mountLogin('/login')
-    expect(localStorage.getItem('paiban_token')).toBe('dingtalk-session-token')
-
-    await wrapper.find('[data-testid="switch-password-login"]').trigger('click')
-    await flushPromises()
-    expect(router.currentRoute.value.query.mode).toBe('password')
-
-    // 旧的落地检查此时才返回「要进向导」：不得再导航
-    status.resolve({ data: { showWizard: true } })
-    await flushPromises()
-
-    expect(router.currentRoute.value.path).toBe('/login')
-    expect(router.currentRoute.value.query.mode).toBe('password')
-    wrapper.unmount()
-  })
   it('老师登录后默认落到自己的课表（UserStory19），显式 redirect 仍然优先', async () => {
     setUserAgent('Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/130.0.0.0')
     const teacher = {
@@ -412,7 +381,7 @@ describe('LoginView: 钉钉免登原因码说明页与管理员密码入口', ()
     wrapper.unmount()
   })
 
-  it('免登成功后复用 useLoginLanding 落地规则（首次运行且有 onboarding:manage 进向导）', async () => {
+  it('免登成功后复用 useLoginLanding 落地规则（管理员直接进首页排课流程，不再请求 /onboarding/status）', async () => {
     installFakeDingTalk('code-admin')
     httpMock.post.mockResolvedValueOnce({
       data: {
@@ -424,7 +393,7 @@ describe('LoginView: 钉钉免登原因码说明页与管理员密码入口', ()
           enabled: true,
           loginType: 'DINGTALK',
           roles: ['super_admin'],
-          permissions: ['onboarding:manage'],
+          permissions: ['scheduling:run'],
         },
       },
     })
@@ -432,15 +401,13 @@ describe('LoginView: 钉钉免登原因码说明页与管理员密码入口', ()
       if (url === '/auth/dingtalk/config') {
         return Promise.resolve({ data: { enabled: true, corpId: 'ding-corp-1' } })
       }
-      if (url === '/onboarding/status') {
-        return Promise.resolve({ data: { showWizard: true } })
-      }
       return Promise.resolve({ data: {} })
     })
 
     const { wrapper, router } = await mountLogin('/login')
 
-    expect(router.currentRoute.value.path).toBe('/onboarding')
+    expect(router.currentRoute.value.path).toBe('/')
+    expect(httpMock.get).not.toHaveBeenCalledWith('/onboarding/status')
     wrapper.unmount()
   })
 })

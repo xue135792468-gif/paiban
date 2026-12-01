@@ -18,9 +18,11 @@ import PageTabs, { type PageTabItem } from '@/components/layout/PageTabs.vue'
 const auth = useAuthStore()
 
 const groups = computed<Array<{ label: string; items: PageTabItem[] }>>(() => {
-  const inputItems: PageTabItem[] = [{ label: '授课任务', to: '/data/assignments' }]
+  const inputItems: PageTabItem[] = []
   if (auth.hasPermission('assignment:manage')) {
     inputItems.push({ label: '任课表', to: '/data/teaching-matrix' })
+  } else if (auth.hasPermission('assignment:view:own')) {
+    inputItems.push({ label: '授课任务', to: '/data/assignments' })
   }
   return [
     {
@@ -36,12 +38,9 @@ const groups = computed<Array<{ label: string; items: PageTabItem[] }>>(() => {
     { label: '排课输入', items: inputItems },
     {
       label: '批量导入',
-      items: [
-        { label: '数据导入', to: '/data/import', activePrefix: '/data/import' },
-        { label: '导入配方', to: '/data/recipes' },
-      ],
+      items: [{ label: '数据导入', to: '/data/import', activePrefix: '/data/import' }],
     },
-  ]
+  ].filter((group) => group.items.length > 0)
 })
 </script>
 

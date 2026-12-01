@@ -4,7 +4,6 @@ import {
   DataLine,
   Document,
   List,
-  MagicStick,
   Setting,
 } from '@element-plus/icons-vue'
 import { WORKBENCH_MANAGER_PERMISSIONS, canManageDrafts } from '@/constants/permissions'
@@ -40,9 +39,9 @@ export interface PermissionReader {
 
 export const MENU_GROUPS: MenuGroup[] = [
   {
-    title: '导航',
+    title: '排课主流程',
     items: [
-      { label: '总览', path: '/', icon: DataLine },
+      { label: '排课流程', path: '/', icon: DataLine },
       {
         label: '课表工作台',
         path: '/workbench',
@@ -56,13 +55,18 @@ export const MENU_GROUPS: MenuGroup[] = [
           'timetable:view:class',
         ],
       },
+      { label: '排课规则', path: '/rules', icon: Document, permission: 'constraint:manage' },
       {
         label: '调代课',
         path: '/substitution',
         icon: ChatDotRound,
         permissions: ['substitution:submit', 'substitution:approve'],
       },
-      { label: '排课规则', path: '/rules', icon: Document, permission: 'constraint:manage' },
+    ],
+  },
+  {
+    title: '数据与系统',
+    items: [
       {
         label: '数据管理',
         path: '/data',
@@ -74,7 +78,6 @@ export const MENU_GROUPS: MenuGroup[] = [
           'assignment:view:own',
         ],
       },
-      { label: 'AI 助手', path: '/ai', icon: MagicStick, permission: 'settings:manage' },
       {
         label: '设置',
         path: '/settings',
@@ -92,7 +95,8 @@ export const MENU_GROUPS: MenuGroup[] = [
 export function dataLandingPath(can: (permission: string) => boolean): string {
   if (can('semester:manage')) return '/data/semesters'
   if (can('foundation:manage')) return '/data/teachers'
-  if (can('assignment:manage') || can('assignment:view:own')) return '/data/assignments'
+  if (can('assignment:manage')) return '/data/teaching-matrix'
+  if (can('assignment:view:own')) return '/data/assignments'
   return '/403'
 }
 
