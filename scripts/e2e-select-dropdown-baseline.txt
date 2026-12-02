@@ -1,0 +1,13 @@
+# Existing frontend/e2e/*.spec.ts files using raw `.el-select-dropdown:visible`
+# instead of pickOption() from frontend/e2e/helpers.ts.
+# Counts may only shrink; new specs must stay at 0. Remove a line once count reaches 0.
+admin-reschedule.spec.ts 1
+ai-import.spec.ts 1
+course-groups.spec.ts 2
+dingtalk-roles.spec.ts 1
+lifecycle.spec.ts 1
+rule-builder.spec.ts 1
+teacher-groups.spec.ts 3
+teaching-matrix.spec.ts 1
+time-groups.spec.ts 1
+workbench-a11y.spec.ts 1

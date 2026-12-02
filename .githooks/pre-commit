@@ -27,8 +27,22 @@ if git diff --cached --name-only --diff-filter=ACMR | grep -qE '^backend/.*\.jav
   bash scripts/check-blank-checks.sh
 fi
 
+if git diff --cached --name-only --diff-filter=ACMR | grep -qE '^backend/src/main/resources/db/migration/'; then
+  bash scripts/check-migrations.sh
+fi
+
 if git diff --cached --name-only --diff-filter=ACMR | grep -qE '^frontend/src/.*\.vue$'; then
   bash scripts/check-sfc-size.sh
+fi
+
+if git diff --cached --name-only --diff-filter=ACMR | grep -qE '^frontend/(src|e2e)/'; then
+  bash scripts/check-e2e-testids.sh
+fi
+
+if git diff --cached --name-only --diff-filter=ACMR | grep -qE '^(\.agents/skills/verify-paiban/|frontend/(src|e2e)/)'; then
+  if [[ -f .agents/skills/verify-paiban/scripts/control-paiban.mjs ]] && command -v node >/dev/null 2>&1; then
+    node .agents/skills/verify-paiban/scripts/control-paiban.mjs lint-docs
+  fi
 fi
 
 mapfile -t staged < <(git diff --cached --name-only --diff-filter=ACMR \

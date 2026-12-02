@@ -102,6 +102,8 @@ jobs:
         run: bash scripts/check-e2e-testids.sh
       - name: isBlank ratchet
         run: bash scripts/check-blank-checks.sh
+      - name: Verification skill doc lint
+        run: node .agents/skills/verify-paiban/scripts/control-paiban.mjs lint-docs
 
   deploy-scripts:
     runs-on: ubuntu-latest

@@ -57,3 +57,6 @@ backend/.mvn/maven.config
 # local agent scratch & audit logs
 .tmp-codex-web/
 .audit/
+
+# deprecated local verification skill (authoritative verify-paiban is tracked in git)
+.agents/skills/verify-scheduling/

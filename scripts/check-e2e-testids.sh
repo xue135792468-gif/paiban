@@ -36,7 +36,7 @@ for (const file of srcFiles) {
   const text = fs.readFileSync(file, "utf8");
 
   // 1. Static literals: data-testid="foo", menu-test-id="foo", testId: "foo"
-  for (const m of text.matchAll(/(?:data-testid|[a-z-]*test-id|[A-Za-z]*TestId)["\x27]?\s*[:=]\s*["\x27]([A-Za-z0-9_.-]+)["\x27]/g)) {
+  for (const m of text.matchAll(/(?:data-testid|[a-z-]*test-id|[A-Za-z]*[Tt]estId)["\x27]?\s*[:=]\s*["\x27]([A-Za-z0-9_.-]+)["\x27]/g)) {
     literals.add(m[1]);
   }
 

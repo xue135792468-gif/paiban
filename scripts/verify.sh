@@ -75,6 +75,11 @@ bash scripts/check-ticket-status.sh
 echo "==> backend: AI HTTP timeouts"
 bash scripts/check-ai-http-timeouts.sh
 
+if [[ -f .agents/skills/verify-paiban/scripts/control-paiban.mjs ]]; then
+  echo "==> verify-paiban: doc lint"
+  node .agents/skills/verify-paiban/scripts/control-paiban.mjs lint-docs
+fi
+
 echo "==> frontend: lint + build"
 (cd frontend && npm run lint && npm run build)
 

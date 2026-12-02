@@ -75,8 +75,46 @@ if [[ $failures -gt 0 ]]; then
   exit 1
 fi
 
+# 第二项检查：禁止新增裸写的 `.el-select-dropdown:visible`，强制复用 helpers.ts 的 pickOption()。
+DROPDOWN_BASELINE="scripts/e2e-select-dropdown-baseline.txt"
+declare -A dropdown_baseline=()
+if [[ "$E2E_DIR" == "frontend/e2e" && -f "$DROPDOWN_BASELINE" ]]; then
+  while read -r file max; do
+    file=${file%$'\r'}
+    max=${max%$'\r'}
+    [[ -z "${file:-}" || "$file" == \#* ]] && continue
+    dropdown_baseline["$file"]=$max
+  done < "$DROPDOWN_BASELINE"
+fi
+
+dropdown_failures=0
+while IFS= read -r spec; do
+  name=$(basename "$spec")
+  count=$(grep -cF '.el-select-dropdown:visible' "$spec" || true)
+  count=${count:-0}
+  max=${dropdown_baseline[$name]:-}
+  if [[ -n "$max" ]]; then
+    if [[ "$count" -gt "$max" ]]; then
+      printf '%s: raw .el-select-dropdown:visible grew (%s > baseline %s); use pickOption() from helpers.ts\n' \
+        "$spec" "$count" "$max" >&2
+      dropdown_failures=$((dropdown_failures + 1))
+    elif [[ "$count" -eq 0 ]]; then
+      printf 'baseline can be removed: %s (0 raw .el-select-dropdown:visible)\n' "$name"
+    fi
+  elif [[ "$count" -gt 0 ]]; then
+    printf '%s: raw .el-select-dropdown:visible (%s); use pickOption() from helpers.ts instead\n' \
+      "$spec" "$count" >&2
+    dropdown_failures=$((dropdown_failures + 1))
+  fi
+done < <(find "$E2E_DIR" -maxdepth 1 -type f -name '*.spec.ts' | sort)
+
+if [[ $dropdown_failures -gt 0 ]]; then
+  echo "e2e helpers check failed: $dropdown_failures spec(s) use raw .el-select-dropdown:visible; use pickOption()" >&2
+  exit 1
+fi
+
 if [[ $allowed -gt 0 ]]; then
-  echo "e2e helpers ok ($allowed allowlisted duplicate definition(s); no other spec redefines an exported helper)"
+  echo "e2e helpers ok ($allowed allowlisted duplicate definition(s); dropdown ratchet ok)"
 else
-  echo "e2e helpers ok (no spec redefines an exported helper)"
+  echo "e2e helpers ok (no spec redefines an exported helper; dropdown ratchet ok)"
 fi
