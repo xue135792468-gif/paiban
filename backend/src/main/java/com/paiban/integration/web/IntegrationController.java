@@ -35,6 +35,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -244,7 +245,7 @@ public class IntegrationController {
     @PreAuthorize("hasAuthority('" + Permissions.INTEGRATION_MANAGE + "')")
     public List<AuditLogDto> logs() {
         return foundation.auditLogs().stream()
-                .filter(log -> "DINGTALK_SYNC".equals(log.action()))
+                .filter(log -> Set.of("DINGTALK_SYNC", "DINGTALK_HOME_SCHOOL_SYNC").contains(log.action()))
                 .toList();
     }
 

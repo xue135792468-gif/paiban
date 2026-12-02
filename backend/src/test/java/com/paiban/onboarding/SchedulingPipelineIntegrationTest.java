@@ -87,6 +87,29 @@ class SchedulingPipelineIntegrationTest extends ApiIntegrationTest {
     }
 
     @Test
+    void noSemesterOffersDingtalkShortcutOnTeacherNodeOnlyWhenTeachersMissing() {
+        String token = adminToken();
+        settingsService.put(SettingsService.DINGTALK_ENABLED, "true");
+        try {
+            Response noTeachers = as(token).when().get("/api/onboarding/pipeline")
+                    .then().statusCode(200).extract().response();
+            assertThat(subNode(noTeachers, "org-teachers").get("dingtalkSyncRoute"))
+                    .isEqualTo("/settings/general#dingtalk-integration");
+            assertThat(diagnosticMetadata(noTeachers, "TEACHERS_MISSING"))
+                    .containsEntry("dingtalkSyncRoute", "/settings/general#dingtalk-integration");
+
+            TestData.teacher(token, "无学期老师" + TestData.suffix());
+            Response withTeachers = as(token).when().get("/api/onboarding/pipeline")
+                    .then().statusCode(200).extract().response();
+            assertThat(subNode(withTeachers, "org-teachers").get("dingtalkSyncRoute"))
+                    .as("教师齐全时不应把家校同步入口挂到「组织与教师」节点")
+                    .isNull();
+        } finally {
+            settingsService.put(SettingsService.DINGTALK_ENABLED, "false");
+        }
+    }
+
+    @Test
     void emptySemesterReportsMissingFoundationItemsAndBlocksScheduling() {
         String token = adminToken();
         long semesterId = TestData.semester(token);

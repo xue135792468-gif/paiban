@@ -40,10 +40,12 @@ public class HomeSchoolSyncPlanner {
     public static final String WARNING_HEAD_TEACHER_NOT_FOUND = "HEAD_TEACHER_NOT_FOUND";
     public static final String WARNING_GRADE_NOT_FOUND = "GRADE_NOT_FOUND";
     public static final String WARNING_ROSTER_UNAVAILABLE = "ROSTER_UNAVAILABLE";
+    public static final String WARNING_NAME_MISSING = "NAME_MISSING";
 
     public static final String MESSAGE_HEAD_TEACHER_NOT_FOUND = "班主任尚未导入本地教师库，确认后将暂空班主任";
     public static final String MESSAGE_GRADE_NOT_FOUND = "未找到所属年级，无法导入；请先在钉钉家校通讯录中把班级挂到年级下";
     public static final String MESSAGE_ROSTER_UNAVAILABLE = "未读取到班级花名册，学生人数按 0、班主任按空处理";
+    public static final String MESSAGE_NAME_MISSING = "名称为空，无法导入；请先在钉钉家校通讯录中补全年级或班级名称";
 
     private static final String UNGRADED_NAME = "未分年级";
 
@@ -149,6 +151,10 @@ public class HomeSchoolSyncPlanner {
     private GradeBuilder planGrade(DingHomeSchoolDept node, WalkContext context) {
         String name = node.name() == null ? "" : node.name();
         int sortOrder = context.gradeOrder++;
+        if (!StringUtils.hasText(name)) {
+            context.warnings.add(WARNING_NAME_MISSING);
+            return new GradeBuilder(node.deptId(), name, "SKIP", sortOrder, false, null);
+        }
         Grade local = matchGrade(context.semesterId, name, node.deptId());
         String action;
         if (local == null) {
@@ -173,9 +179,13 @@ public class HomeSchoolSyncPlanner {
         int studentCount = roster == null ? 0 : roster.studentCount();
         String headTeacherUserId = firstNonBlank(roster == null ? List.of() : roster.headTeacherUserIds());
         Teacher headTeacher = findHeadTeacher(headTeacherUserId);
+        String name = node.name() == null ? "" : node.name();
         String warning = null;
         String warningMessage = null;
-        if (grade == null) {
+        if (!StringUtils.hasText(name)) {
+            warning = WARNING_NAME_MISSING;
+            warningMessage = MESSAGE_NAME_MISSING;
+        } else if (grade == null) {
             warning = WARNING_GRADE_NOT_FOUND;
             warningMessage = MESSAGE_GRADE_NOT_FOUND;
         } else if (roster == null) {
@@ -195,7 +205,7 @@ public class HomeSchoolSyncPlanner {
         String action = classAction(local, node, grade, studentCount, headTeacher);
         return new ClassPreview(
                 node.deptId(),
-                node.name() == null ? "" : node.name(),
+                name,
                 action,
                 studentCount,
                 headTeacherUserId,
@@ -209,6 +219,9 @@ public class HomeSchoolSyncPlanner {
     private String classAction(
             LocalClassMatch local, DingHomeSchoolDept node, GradeBuilder grade,
             int studentCount, Teacher headTeacher) {
+        if (!StringUtils.hasText(node.name())) {
+            return "SKIP";
+        }
         if (grade == null) {
             return "SKIP";
         }

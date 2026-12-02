@@ -8,8 +8,8 @@ function makePreview(overrides: Partial<HomeSchoolPreview> = {}): HomeSchoolPrev
   return {
     success: true,
     message: '',
-    gradesScanned: 2,
-    classesScanned: 4,
+    gradesScanned: 99,
+    classesScanned: 99,
     elapsedMs: 24,
     grades: [
       {
@@ -163,8 +163,10 @@ describe('HomeSchoolSyncPreview: 按年级与班级勾选', () => {
 
     const wrapper = mountPreview(makePreview())
     await flushPromises()
-    expect(wrapper.text()).toContain('2 个年级')
+    // 顶部汇总必须来自 grades 渲染数据（2 个分组 / 4 个班级），而不是扫描计数 99。
+    expect(wrapper.text()).toContain('2 个年级分组')
     expect(wrapper.text()).toContain('4 个班级')
+    expect(wrapper.text()).not.toContain('99')
     wrapper.unmount()
 
     const failure = mountPreview(

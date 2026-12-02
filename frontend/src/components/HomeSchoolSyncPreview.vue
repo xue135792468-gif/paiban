@@ -10,11 +10,11 @@
 
     <template v-else>
       <div class="summary-row">
-        <el-tag :key="`grades-${preview.gradesScanned}`" type="info" size="small" disable-transitions>
-          {{ preview.gradesScanned }} 个年级
+        <el-tag :key="`grades-${renderedGradeCount}`" type="info" size="small" disable-transitions>
+          {{ renderedGradeCount }} 个年级分组
         </el-tag>
-        <el-tag :key="`classes-${preview.classesScanned}`" type="info" size="small" disable-transitions>
-          {{ preview.classesScanned }} 个班级
+        <el-tag :key="`classes-${renderedClassCount}`" type="info" size="small" disable-transitions>
+          {{ renderedClassCount }} 个班级
         </el-tag>
         <span class="spacer" />
         <el-button
@@ -127,6 +127,12 @@ const emit = defineEmits<{
 
 const selected = ref<Set<number>>(new Set())
 const expandedGrades = ref<string[]>([])
+
+/** 顶部汇总必须和同屏表格同源，避免虚拟「未分年级」组导致计数不一致。 */
+const renderedGradeCount = computed(() => props.preview?.grades.length ?? 0)
+const renderedClassCount = computed(
+  () => (props.preview?.grades ?? []).reduce((sum, grade) => sum + grade.classes.length, 0),
+)
 
 /** Only importable grades whose class is not already SKIP are selected by default. */
 function defaultSelection(preview: HomeSchoolSyncPreview | null): Set<number> {

@@ -35,6 +35,21 @@ class DingTalkApiExceptionTest {
     }
 
     @Test
+    void errcode88WithIpWhitelistSubCodeIsNotHomeSchoolPermissionDenied() {
+        DingTalkApiException error =
+                new DingTalkApiException("拉取家校通讯录", 88, 60020, "ip not in whitelist");
+
+        assertThat(error.isIpWhitelist()).isTrue();
+        assertThat(error.isHomeSchoolPermissionDenied()).isFalse();
+    }
+
+    @Test
+    void errcode88WithoutIpWhitelistSubCodeIsHomeSchoolPermissionDenied() {
+        assertThat(new DingTalkApiException("拉取家校通讯录", 88, 0, null).isHomeSchoolPermissionDenied())
+                .isTrue();
+    }
+
+    @Test
     void checkIgnoresSuccessfulResponses() {
         DingTalkApiException.check(Map.of("errcode", 0, "errmsg", "ok"), "测试");
         DingTalkApiException.check(null, "测试");
