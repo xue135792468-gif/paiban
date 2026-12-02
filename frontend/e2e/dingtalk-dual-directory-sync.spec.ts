@@ -9,6 +9,8 @@ import {
   uiLogin,
 } from './helpers'
 
+const NOTIFICATION_TOAST = '测试工作通知已发送至'
+
 /**
  * 票 05 验收：钉钉双通讯录完整闭环。
  *
@@ -181,7 +183,7 @@ test('钉钉双通讯录：内部预演匹配依据、工作通知探针与家�
     expect(notificationResponse.status()).toBe(200)
     expect((await notificationResponse.json()).success).toBe(true)
     await expect(
-      page.locator('.el-message').filter({ hasText: '测试工作通知已发送至' }),
+      page.locator('.el-message').filter({ hasText: NOTIFICATION_TOAST }),
     ).toBeVisible()
 
     // ---------- 家校通讯录：专用目标学期 ----------
@@ -306,6 +308,18 @@ test('钉钉双通讯录：内部预演匹配依据、工作通知探针与家�
     await expect(orgNode).toBeVisible()
     await expect(orgNode).toContainText('1 年级')
     await expect(orgNode).toContainText('2 班')
+
+    // 首页展示之外，再直接核对目标学期落库的人数与班主任外键。
+    const semesterClasses = await apiCall(api, token, 'get', '/classes', undefined, {
+      semesterId: targetSemesterId,
+    })
+    const storedClassOne = semesterClasses.find((item: any) => item.name === classOneName)
+    const storedClassTwo = semesterClasses.find((item: any) => item.name === classTwoName)
+    expect(storedClassOne?.studentCount).toBe(41)
+    expect(storedClassOne?.headTeacherId).not.toBeNull()
+    expect(storedClassTwo?.studentCount).toBe(38)
+    // 后端对空班主任字段按 NON_NULL 序列化时不会出现该键，统一按空值断言。
+    expect(storedClassTwo?.headTeacherId ?? null).toBeNull()
 
     expect(browserErrors).toEqual([])
   } finally {

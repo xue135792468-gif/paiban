@@ -44,8 +44,9 @@ import org.springframework.util.StringUtils;
  * {@link SchoolDataWriteLock} 写入。只有被勾选的班级及其所属年级会被处理，
  * 未出现在本次目录里的本地年级/行政班/教学班永远不删除。
  *
- * <p>班主任或所属年级发生变化时发布一次 {@link HomeroomChangedEvent}，
- * 由 {@code HomeroomGroupSync} 复用 ADR-0038 的自动分组机制。
+ * <p>本次确认有任何年级/班级新增或更新时发布一次 {@link HomeroomChangedEvent}，
+ * 由 {@code HomeroomGroupSync} 复用 ADR-0038 的自动分组机制；年级改名也会刷新
+ * 「{年级名}班主任」分组。
  */
 @Service
 public class HomeSchoolSyncService {
@@ -186,7 +187,6 @@ public class HomeSchoolSyncService {
         int classesCreated = 0;
         int classesUpdated = 0;
         int skipped = 0;
-        boolean homeroomChanged = false;
 
         for (GradePreview gradePreview : plan.grades()) {
             if (!gradePreview.importable()) {
@@ -219,15 +219,13 @@ public class HomeSchoolSyncService {
                 } else if (write.updated()) {
                     classesUpdated++;
                 }
-                if (write.homeroomChanged()) {
-                    homeroomChanged = true;
-                }
             }
         }
 
         int totalSelected = selected.size();
         skipped += Math.max(0, plan.classesScanned() - totalSelected);
-        if (homeroomChanged) {
+        // 年级改名虽不改变班级外键，也会改变「{年级名}班主任」分组名，必须一并刷新。
+        if (gradesCreated + gradesUpdated + classesCreated + classesUpdated > 0) {
             events.publishEvent(new HomeroomChangedEvent());
         }
         String detail = "家校通讯录同步（学期 " + semesterId + "）：年级新增 " + gradesCreated
@@ -250,6 +248,9 @@ public class HomeSchoolSyncService {
     }
 
     private Grade upsertGrade(Long semesterId, GradePreview preview) {
+        if (preview.existingGradeId() == null) {
+            ensureNoRecycledGradeName(semesterId, preview.gradeName());
+        }
         Grade grade;
         if (preview.existingGradeId() == null) {
             grade = new Grade();
@@ -272,6 +273,9 @@ public class HomeSchoolSyncService {
     }
 
     private ClassWrite upsertClass(Long semesterId, Grade grade, ClassPreview preview) {
+        if (preview.existingClassId() == null) {
+            ensureNoRecycledClassName(semesterId, preview.className());
+        }
         AdminClass adminClass;
         boolean created = false;
         boolean updated = "UPDATE".equals(preview.classAction());
@@ -287,10 +291,6 @@ public class HomeSchoolSyncService {
                 throw ApiException.conflict("班级已绑定其他钉钉部门，请先确认");
             }
         }
-        boolean homeroomChanged = created
-                ? preview.headTeacherId() != null
-                : updated && (!Objects.equals(adminClass.getHeadTeacherId(), preview.headTeacherId())
-                        || !Objects.equals(adminClass.getGradeId(), grade.getId()));
 
         adminClass.setGradeId(grade.getId());
         adminClass.setName(preview.className());
@@ -313,7 +313,27 @@ public class HomeSchoolSyncService {
         } else if (!Objects.equals(teachingClass.getName(), saved.getName())) {
             teachingClass.setName(saved.getName());
         }
-        return new ClassWrite(created, updated, homeroomChanged);
+        return new ClassWrite(created, updated);
+    }
+
+    /**
+     * 唯一键 {@code (semester_id, name)} 不区分软删除；若回收站里已有同名行，
+     * 直接新建会撞唯一键变成 500，这里提前给出可操作的冲突提示。
+     */
+    private void ensureNoRecycledGradeName(Long semesterId, String name) {
+        grades.findBySemesterIdAndName(semesterId, name)
+                .filter(row -> row.getDeletedAt() != null)
+                .ifPresent(row -> {
+                    throw ApiException.conflict("同名年级在回收站中，请先恢复或彻底删除后再同步");
+                });
+    }
+
+    private void ensureNoRecycledClassName(Long semesterId, String name) {
+        classes.findBySemesterIdAndName(semesterId, name)
+                .filter(row -> row.getDeletedAt() != null)
+                .ifPresent(row -> {
+                    throw ApiException.conflict("同名班级在回收站中，请先恢复或彻底删除后再同步");
+                });
     }
 
     private boolean rowDeptConflict(Long existingDeptId, Long remoteDeptId) {
@@ -405,5 +425,5 @@ public class HomeSchoolSyncService {
             List<DingHomeSchoolDept> departments,
             Map<Long, DingHomeSchoolClassRoster> rosters) {}
 
-    private record ClassWrite(boolean created, boolean updated, boolean homeroomChanged) {}
+    private record ClassWrite(boolean created, boolean updated) {}
 }

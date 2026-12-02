@@ -247,7 +247,7 @@ public class SchedulingPipelineService {
                             activeTeachers.size() + " 位教师 · 需先创建学期",
                             activeTeachers.isEmpty() ? "去录入教师" : "去创建学期",
                             activeTeachers.isEmpty() ? "/data/teachers" : "/data/semesters",
-                            dingtalkSyncRoute),
+                            activeTeachers.isEmpty() ? dingtalkSyncRoute : null),
                     new PipelineSubNodeDto(
                             "courses-matrix", "课程与任课表", STATUS_ERROR,
                             activeCoursesById.size() + " 门课程 · 需先创建学期",

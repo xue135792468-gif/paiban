@@ -220,6 +220,39 @@ class HomeSchoolSyncPlannerTest {
         assertThat(previewClass.warningMessage()).isNotBlank();
     }
 
+    @Test
+    void blankGradeNameIsSkippedAndNotImportableWithNameMissingWarning() {
+        HomeSchoolSyncPreview preview = planner.plan(
+                SEMESTER,
+                List.of(
+                        dept(10, " ", HomeSchoolDeptType.GRADE, null),
+                        dept(101, "一年级1班", HomeSchoolDeptType.CLASS, 10L)),
+                Map.of(101L, new DingHomeSchoolClassRoster(101, 41, List.of())));
+
+        GradePreview grade = preview.grades().get(0);
+        assertThat(grade.gradeName()).isBlank();
+        assertThat(grade.gradeAction()).isEqualTo("SKIP");
+        assertThat(grade.importable()).isFalse();
+        assertThat(preview.warnings()).contains("NAME_MISSING");
+        assertThat(preview.classesScanned()).isEqualTo(1);
+    }
+
+    @Test
+    void blankClassNameIsSkippedWithNameMissingWarning() {
+        HomeSchoolSyncPreview preview = planner.plan(
+                SEMESTER,
+                List.of(
+                        dept(10, "一年级", HomeSchoolDeptType.GRADE, null),
+                        dept(101, "", HomeSchoolDeptType.CLASS, 10L)),
+                Map.of(101L, new DingHomeSchoolClassRoster(101, 41, List.of())));
+
+        ClassPreview previewClass = preview.grades().get(0).classes().get(0);
+        assertThat(previewClass.classAction()).isEqualTo("SKIP");
+        assertThat(previewClass.warning()).isEqualTo("NAME_MISSING");
+        assertThat(previewClass.warningMessage()).contains("名称");
+        assertThat(preview.warnings()).contains("NAME_MISSING");
+    }
+
     private static DingHomeSchoolDept dept(long id, String name, HomeSchoolDeptType type, Long parentId) {
         return new DingHomeSchoolDept(id, name, type, parentId);
     }

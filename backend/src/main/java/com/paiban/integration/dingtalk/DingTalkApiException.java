@@ -56,6 +56,9 @@ public class DingTalkApiException extends RuntimeException {
      * 「权限」「未授权」等提示。调用方据此给出明确的开通指引，而不是泛化失败。
      */
     public boolean isHomeSchoolPermissionDenied() {
+        if (isIpWhitelist()) {
+            return false;
+        }
         if (HOME_SCHOOL_PERMISSION_CODES.contains(errorCode)
                 || HOME_SCHOOL_PERMISSION_CODES.contains(subCode)) {
             return true;

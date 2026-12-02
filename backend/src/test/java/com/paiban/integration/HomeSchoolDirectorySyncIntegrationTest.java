@@ -186,6 +186,10 @@ class HomeSchoolDirectorySyncIntegrationTest extends ApiIntegrationTest {
         assertThat(jdbc.queryForObject(
                 "select count(*) from audit_log where action = 'DINGTALK_HOME_SCHOOL_SYNC'", Integer.class))
                 .isEqualTo(1);
+        assertThat(as(admin).when().get("/api/integrations/dingtalk/logs")
+                        .then().statusCode(200).extract().jsonPath().getList("action", String.class))
+                .as("家校同步审计必须出现在钉钉同步日志接口里")
+                .contains("DINGTALK_HOME_SCHOOL_SYNC");
     }
 
     // ---------- 4. 本地手工班级不在家校目录中：确认后仍保留 ----------
@@ -275,8 +279,51 @@ class HomeSchoolDirectorySyncIntegrationTest extends ApiIntegrationTest {
                 .isEqualTo(teacherId);
     }
 
-    // ---------- 6. 已有停用班级同步后保持停用，仅更新人数与班主任 ----------
+    // ---------- 6. 年级改名刷新「{年级名}班主任」规则分组 ----------
 
+    @Test
+    void renamingGradeRefreshesTheGradeHomeroomRuleGroup() {
+        String admin = adminToken();
+        long semesterId = TestData.semester(admin);
+        long teacherId = createTeacher(admin, "家校钱老师", "uid-homeroom");
+        buildTree();
+
+        confirm(admin, Map.of("semesterId", semesterId, "selectedClassDeptIds", List.of(CLASS_ONE_ONE)))
+                .then().statusCode(200);
+        assertThat(ruleGroupMemberTeacherIds(admin, "一年级班主任")).contains(teacherId);
+
+        fakeDingTalk.addHomeSchoolDepartment(GRADE_ONE, "一年级部", HomeSchoolDeptType.GRADE, PERIOD);
+        Response preview = preview(admin, Map.of("semesterId", semesterId))
+                .then().statusCode(200).extract().response();
+        assertThat(gradeView(preview, "一年级部").get("gradeAction")).isEqualTo("UPDATE");
+
+        confirm(admin, Map.of("semesterId", semesterId, "selectedClassDeptIds", List.of(CLASS_ONE_ONE)))
+                .then().statusCode(200);
+
+        assertThat(ruleGroupMemberTeacherIds(admin, "一年级部班主任"))
+                .as("年级改名后必须按新年级名重建班主任分组")
+                .contains(teacherId);
+    }
+
+    // ---------- 7. 回收站里的同名年级不能被再次同步成 500 ----------
+
+    @Test
+    void syncingAnotherGradeWithTheSameNameAsARecycledOneReturns409() {
+        String admin = adminToken();
+        long semesterId = TestData.semester(admin);
+        long recycledGradeId = TestData.grade(admin, semesterId, "一年级");
+        as(admin).when().delete("/api/grades/" + recycledGradeId).then().statusCode(200);
+        buildTree();
+
+        Response confirmation = confirm(admin, Map.of(
+                "semesterId", semesterId,
+                "selectedClassDeptIds", List.of(CLASS_ONE_ONE)));
+
+        confirmation.then().statusCode(409);
+        assertThat(confirmation.jsonPath().getString("message")).contains("回收站");
+    }
+
+    // ---------- 8. 已有停用班级同步后保持停用，仅更新人数与班主任 ----------
     @Test
     void confirmDoesNotReactivateAnExistingDisabledClass() {
         String admin = adminToken();
@@ -310,7 +357,7 @@ class HomeSchoolDirectorySyncIntegrationTest extends ApiIntegrationTest {
         assertThat(((Number) updated.get("head_teacher_id")).longValue()).isEqualTo(newHeadTeacherId);
     }
 
-    // ---------- 7. 已有年级的本地 sortOrder 不被同步覆盖 ----------
+    // ---------- 9. 已有年级的本地 sortOrder 不被同步覆盖 ----------
 
     @Test
     void confirmKeepsTheLocalGradeSortOrder() {
@@ -338,7 +385,7 @@ class HomeSchoolDirectorySyncIntegrationTest extends ApiIntegrationTest {
                 .isEqualTo(5);
     }
 
-    // ---------- 8. 缺失班主任的班级确认后班主任为空，其余班级正常 ----------
+    // ---------- 10. 缺失班主任的班级确认后班主任为空，其余班级正常 ----------
 
     @Test
     void confirmLeavesMissingHeadTeacherEmptyAndKeepsOtherClassesLinked() {
@@ -361,7 +408,7 @@ class HomeSchoolDirectorySyncIntegrationTest extends ApiIntegrationTest {
                 Integer.class, semesterId, CLASS_ONE_TWO)).isEqualTo(38);
     }
 
-    // ---------- 9. 家校权限不足：200 + 友好指引，不抛 500 ----------
+    // ---------- 11. 家校权限不足：200 + 友好指引，不抛 500 ----------
 
     @Test
     void permissionDeniedDegradesToAFriendlyPreviewMessage() {
@@ -385,7 +432,7 @@ class HomeSchoolDirectorySyncIntegrationTest extends ApiIntegrationTest {
                 .contains(DingTalkApiException.HOME_SCHOOL_PERMISSION_GUIDANCE);
     }
 
-    // ---------- 10. 参数与权限 ----------
+    // ---------- 12. 参数与权限 ----------
 
     @Test
     void missingOrUnknownSemesterIsRejectedWith400() {
