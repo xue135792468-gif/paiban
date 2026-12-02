@@ -1,5 +1,6 @@
 package com.paiban.onboarding.service;
 
+import com.paiban.common.settings.SettingsService;
 import com.paiban.foundation.domain.AdminClass;
 import com.paiban.foundation.domain.AdminClassRepository;
 import com.paiban.foundation.domain.Course;
@@ -85,6 +86,7 @@ public class SchedulingPipelineService {
     private final TimetableDraftRepository drafts;
     private final DraftValidator draftValidator;
     private final TimetablePublishRepository publishes;
+    private final SettingsService settingsService;
 
     public SchedulingPipelineService(
             SemesterService semesters,
@@ -102,7 +104,8 @@ public class SchedulingPipelineService {
             SchedulingJobRepository schedulingJobs,
             TimetableDraftRepository drafts,
             DraftValidator draftValidator,
-            TimetablePublishRepository publishes) {
+            TimetablePublishRepository publishes,
+            SettingsService settingsService) {
         this.semesters = semesters;
         this.periods = periods;
         this.grades = grades;
@@ -119,6 +122,7 @@ public class SchedulingPipelineService {
         this.drafts = drafts;
         this.draftValidator = draftValidator;
         this.publishes = publishes;
+        this.settingsService = settingsService;
     }
 
     @Transactional(readOnly = true)
@@ -213,6 +217,9 @@ public class SchedulingPipelineService {
             ConstraintSettings settings) {
         List<PipelineDiagnosticDto> diagnostics = new ArrayList<>();
         Long semesterId = semester == null ? null : semester.id();
+        String dingtalkSyncRoute = settingsService.dingtalkEnabled()
+                ? "/settings/general#dingtalk-integration"
+                : null;
 
         if (semester == null) {
             diagnostics.add(diag(
@@ -223,7 +230,7 @@ public class SchedulingPipelineService {
                 diagnostics.add(diag(
                         "TEACHERS_MISSING", SEVERITY_ERROR, "尚未录入教师",
                         "系统内还没有启用的教师数据，请先录入或导入教师",
-                        "去录入教师", "/data/teachers", Map.of()));
+                        "去录入教师", "/data/teachers", dingtalkMeta(dingtalkSyncRoute)));
             }
             if (activeCoursesById.isEmpty()) {
                 diagnostics.add(diag(
@@ -234,17 +241,19 @@ public class SchedulingPipelineService {
             List<PipelineSubNodeDto> subNodes = List.of(
                     new PipelineSubNodeDto(
                             "semester-schedule", "学期与作息", STATUS_ERROR,
-                            "未创建学期", "去创建学期", "/data/semesters"),
+                            "未创建学期", "去创建学期", "/data/semesters", null),
                     new PipelineSubNodeDto(
                             "org-teachers", "组织与教师", STATUS_ERROR,
                             activeTeachers.size() + " 位教师 · 需先创建学期",
                             activeTeachers.isEmpty() ? "去录入教师" : "去创建学期",
-                            activeTeachers.isEmpty() ? "/data/teachers" : "/data/semesters"),
+                            activeTeachers.isEmpty() ? "/data/teachers" : "/data/semesters",
+                            dingtalkSyncRoute),
                     new PipelineSubNodeDto(
                             "courses-matrix", "课程与任课表", STATUS_ERROR,
                             activeCoursesById.size() + " 门课程 · 需先创建学期",
                             activeCoursesById.isEmpty() ? "去录入课程" : "去创建学期",
-                            activeCoursesById.isEmpty() ? "/data/courses" : "/data/semesters"));
+                            activeCoursesById.isEmpty() ? "/data/courses" : "/data/semesters",
+                            null));
             Map<String, Object> metrics = new LinkedHashMap<>();
             metrics.put("periodCount", 0);
             metrics.put("gradeCount", 0);
@@ -276,19 +285,19 @@ public class SchedulingPipelineService {
             diagnostics.add(diag(
                     "GRADES_MISSING", SEVERITY_ERROR, "尚未录入年级",
                     "当前学期还没有启用的年级，请先添加年级",
-                    "去录入年级", "/data/grades", Map.of()));
+                    "去录入年级", "/data/grades", dingtalkMeta(dingtalkSyncRoute)));
         }
         if (activeClasses.isEmpty()) {
             diagnostics.add(diag(
                     "CLASSES_MISSING", SEVERITY_ERROR, "尚未录入行政班",
                     "当前学期还没有启用的行政班，请先添加班级",
-                    "去录入行政班", "/data/classes", Map.of()));
+                    "去录入行政班", "/data/classes", dingtalkMeta(dingtalkSyncRoute)));
         }
         if (activeTeachers.isEmpty()) {
             diagnostics.add(diag(
                     "TEACHERS_MISSING", SEVERITY_ERROR, "尚未录入教师",
                     "系统内还没有启用的教师数据，请先录入或导入教师",
-                    "去录入教师", "/data/teachers", Map.of()));
+                    "去录入教师", "/data/teachers", dingtalkMeta(dingtalkSyncRoute)));
         }
         if (activeCoursesById.isEmpty()) {
             diagnostics.add(diag(
@@ -404,7 +413,7 @@ public class SchedulingPipelineService {
                 semester, periodList.size(), activeGrades.size(), activeClasses.size(),
                 activeTeachers.size(), activeCoursesById.size(), activeAssignments.size(),
                 totalWeeklyLessons, placeholderByTeacher.size(), capacityShortageCount,
-                assignmentCountByClass.size());
+                assignmentCountByClass.size(), dingtalkSyncRoute);
 
         String summary = hasError
                 ? "存在 " + countSeverity(diagnostics, SEVERITY_ERROR) + " 项前置缺失或超标待修复"
@@ -444,14 +453,15 @@ public class SchedulingPipelineService {
             int totalWeeklyLessons,
             int placeholderCount,
             int capacityShortageCount,
-            int assignedClassCount) {
+            int assignedClassCount,
+            String dingtalkSyncRoute) {
         Long semesterId = semester.id();
         String scheduleStatus = periodCount == 0 ? STATUS_ERROR : STATUS_DONE;
         PipelineSubNodeDto scheduleNode = new PipelineSubNodeDto(
                 "semester-schedule", "学期与作息", scheduleStatus,
                 periodCount == 0 ? "未配置作息课节" : semester.name() + " · " + periodCount + " 节/周",
                 periodCount == 0 ? "配置作息表" : "查看作息",
-                "/data/semesters/" + semesterId + "/schedule");
+                "/data/semesters/" + semesterId + "/schedule", null);
 
         String orgStatus = (gradeCount == 0 || classCount == 0 || teacherCount == 0)
                 ? STATUS_ERROR
@@ -463,7 +473,8 @@ public class SchedulingPipelineService {
                 + (placeholderCount > 0 ? "（含 " + placeholderCount + " 占位）" : "");
         PipelineSubNodeDto orgNode = new PipelineSubNodeDto(
                 "org-teachers", "组织与教师", orgStatus, orgSummary,
-                orgStatus.equals(STATUS_ERROR) ? "去补齐" : "查看档案", orgRoute);
+                orgStatus.equals(STATUS_ERROR) ? "去补齐" : "查看档案", orgRoute,
+                orgStatus.equals(STATUS_ERROR) ? dingtalkSyncRoute : null);
 
         boolean hasUnassignedClass = assignmentCount > 0 && assignedClassCount < classCount;
         String matrixStatus = (courseCount == 0 || assignmentCount == 0 || capacityShortageCount > 0)
@@ -475,7 +486,7 @@ public class SchedulingPipelineService {
         String matrixSummary = courseCount + " 门课 · " + assignmentCount + " 条任课（" + totalWeeklyLessons + " 节/周）";
         PipelineSubNodeDto matrixNode = new PipelineSubNodeDto(
                 "courses-matrix", "课程与任课表", matrixStatus, matrixSummary,
-                matrixStatus.equals(STATUS_ERROR) ? "去修复" : "查看任课表", matrixRoute);
+                matrixStatus.equals(STATUS_ERROR) ? "去修复" : "查看任课表", matrixRoute, null);
 
         return List.of(scheduleNode, orgNode, matrixNode);
     }
@@ -825,6 +836,16 @@ public class SchedulingPipelineService {
             String actionRoute,
             Map<String, Object> metadata) {
         return new PipelineDiagnosticDto(code, severity, title, message, actionLabel, actionRoute, metadata);
+    }
+
+    /** Adds the DingTalk sync shortcut only when the integration is enabled. */
+    private static Map<String, Object> dingtalkMeta(String dingtalkSyncRoute) {
+        if (dingtalkSyncRoute == null) {
+            return Map.of();
+        }
+        Map<String, Object> metadata = new LinkedHashMap<>();
+        metadata.put("dingtalkSyncRoute", dingtalkSyncRoute);
+        return metadata;
     }
 
     private static PipelineActionDto firstActionFrom(

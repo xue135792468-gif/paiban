@@ -106,6 +106,16 @@
             >
               {{ item.actionLabel || '前往处理' }}
             </el-button>
+            <el-button
+              v-if="dingtalkSyncRoute(item)"
+              type="warning"
+              plain
+              size="small"
+              data-testid="diagnostic-dingtalk-sync"
+              @click="navigateDingtalk(item)"
+            >
+              前往钉钉同步
+            </el-button>
           </div>
         </div>
       </section>
@@ -115,16 +125,26 @@
 
 <script setup lang="ts">
 import { computed } from 'vue'
-import type { PipelineStageDto } from '@/stores/pipeline'
+import type { PipelineDiagnosticDto, PipelineStageDto } from '@/stores/pipeline'
 import { groupDiagnosticsBySeverity, statusMeta } from './pipelineUi'
 
 const props = defineProps<{
   stage: PipelineStageDto
 }>()
 
-defineEmits<{
+const emit = defineEmits<{
   navigate: [route: string]
 }>()
+
+function dingtalkSyncRoute(item: PipelineDiagnosticDto): string | null {
+  const route = item.metadata?.dingtalkSyncRoute
+  return typeof route === 'string' && route.trim() ? route : null
+}
+
+function navigateDingtalk(item: PipelineDiagnosticDto) {
+  const route = dingtalkSyncRoute(item)
+  if (route) emit('navigate', route)
+}
 
 const meta = computed(() => statusMeta(props.stage.status))
 const groups = computed(() => groupDiagnosticsBySeverity(props.stage.diagnostics))

@@ -501,6 +501,38 @@ describe('SchedulingPipelineView', () => {
     wrapper.unmount()
   })
 
+  it('钉钉启用时组织子节点与诊断行提供前往钉钉同步入口', async () => {
+    const pipeline = JSON.parse(JSON.stringify(placeholderWarningPipeline)) as PipelineDto
+    const foundation = pipeline.stages[0]
+    foundation.subNodes[1] = {
+      ...foundation.subNodes[1],
+      status: 'ERROR',
+      dingtalkSyncRoute: '/settings/general#dingtalk-integration',
+    }
+    foundation.diagnostics = [
+      {
+        code: 'GRADES_MISSING',
+        severity: 'ERROR',
+        title: '尚未录入年级',
+        message: '当前学期还没有启用的年级，请先添加年级',
+        actionLabel: '去录入年级',
+        actionRoute: '/data/grades',
+        metadata: { dingtalkSyncRoute: '/settings/general#dingtalk-integration' },
+      },
+    ]
+
+    const { wrapper, router } = await mountPipeline({ pipeline })
+
+    await wrapper.get('[data-testid="pipeline-dingtalk-sync-org-teachers"]').trigger('click')
+    await flushPromises()
+    expect(router.currentRoute.value.fullPath).toBe('/settings/general#dingtalk-integration')
+
+    await wrapper.get('[data-testid="diagnostic-dingtalk-sync"]').trigger('click')
+    await flushPromises()
+    expect(router.currentRoute.value.fullPath).toBe('/settings/general#dingtalk-integration')
+    wrapper.unmount()
+  })
+
   it('全部就绪已发布状态展示绿灯明细，支持路由 stage 参数聚焦与自动重拉', async () => {
     const { wrapper, router } = await mountPipeline({
       pipeline: publishedPipeline,

@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.contains;
 import static org.hamcrest.Matchers.equalTo;
 
+import com.paiban.common.settings.SettingsService;
 import com.paiban.foundation.domain.TeachingClassRepository;
 import com.paiban.scheduling.domain.Assignment;
 import com.paiban.scheduling.domain.AssignmentRepository;
@@ -113,6 +114,35 @@ class SchedulingPipelineIntegrationTest extends ApiIntegrationTest {
                 .singleElement()
                 .satisfies(diag -> assertThat(diag.get("actionRoute"))
                         .isEqualTo("/data/semesters/" + semesterId + "/schedule"));
+    }
+
+    @Test
+    void emptySemesterExposesDingtalkSyncShortcutOnlyWhenDingtalkEnabled() {
+        String token = adminToken();
+        TestData.semester(token);
+
+        settingsService.put(SettingsService.DINGTALK_ENABLED, "false");
+        Response disabled = as(token).when().get("/api/onboarding/pipeline")
+                .then().statusCode(200).extract().response();
+        assertThat(subNode(disabled, "org-teachers").get("dingtalkSyncRoute")).isNull();
+        assertThat(diagnosticMetadata(disabled, "GRADES_MISSING"))
+                .doesNotContainKey("dingtalkSyncRoute");
+
+        settingsService.put(SettingsService.DINGTALK_ENABLED, "true");
+        try {
+            Response enabled = as(token).when().get("/api/onboarding/pipeline")
+                    .then().statusCode(200).extract().response();
+            assertThat(subNode(enabled, "org-teachers").get("dingtalkSyncRoute"))
+                    .isEqualTo("/settings/general#dingtalk-integration");
+            assertThat(diagnosticMetadata(enabled, "GRADES_MISSING"))
+                    .containsEntry("dingtalkSyncRoute", "/settings/general#dingtalk-integration");
+            assertThat(diagnosticMetadata(enabled, "CLASSES_MISSING"))
+                    .containsEntry("dingtalkSyncRoute", "/settings/general#dingtalk-integration");
+            assertThat(diagnosticMetadata(enabled, "TEACHERS_MISSING"))
+                    .containsEntry("dingtalkSyncRoute", "/settings/general#dingtalk-integration");
+        } finally {
+            settingsService.put(SettingsService.DINGTALK_ENABLED, "false");
+        }
     }
 
     @Test
@@ -449,5 +479,23 @@ class SchedulingPipelineIntegrationTest extends ApiIntegrationTest {
         }
         row.put("groupKey", groupKey);
         return row;
+    }
+
+    private Map<String, Object> subNode(Response response, String key) {
+        return response.jsonPath().<Map<String, Object>>getList("stages[0].subNodes").stream()
+                .filter(node -> key.equals(node.get("key")))
+                .findFirst()
+                .orElseThrow();
+    }
+
+    @SuppressWarnings("unchecked")
+    private Map<String, Object> diagnosticMetadata(Response response, String code) {
+        Map<String, Object> diagnostic = response.jsonPath().<Map<String, Object>>getList(
+                        "stages[0].diagnostics").stream()
+                .filter(item -> code.equals(item.get("code")))
+                .findFirst()
+                .orElseThrow();
+        Object metadata = diagnostic.get("metadata");
+        return metadata == null ? Map.of() : (Map<String, Object>) metadata;
     }
 }

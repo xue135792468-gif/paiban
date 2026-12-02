@@ -21,6 +21,13 @@
         {{ testingNotification ? '正在发送…' : '发送测试通知' }}
       </el-button>
       <el-button
+        :disabled="!enabled"
+        data-testid="dingtalk-home-school-preview"
+        @click="emit('home-school-preview')"
+      >
+        预演家校通讯录
+      </el-button>
+      <el-button
         type="danger"
         plain
         data-testid="dingtalk-clear"
@@ -71,6 +78,7 @@ defineProps<{
 const emit = defineEmits<{
   save: []
   preview: []
+  'home-school-preview': []
   cleared: []
 }>()
 
