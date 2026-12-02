@@ -301,7 +301,7 @@ public class HttpDingTalkClient implements DingTalkClient {
                     students.add(userId);
                 } else if ("teacher".equalsIgnoreCase(role)) {
                     teachers.add(userId);
-                    if (isHeadTeacher(user.get("is_head_teacher"))) {
+                    if (isHeadTeacherMark(user)) {
                         headTeachers.add(userId);
                     }
                 }
@@ -390,7 +390,13 @@ public class HttpDingTalkClient implements DingTalkClient {
         return HomeSchoolDeptType.OTHER;
     }
 
-    private boolean isHeadTeacher(Object value) {
+    /** 班主任标记既可能在 {@code is_head_teacher}，也可能在 {@code role_type}。 */
+    private boolean isHeadTeacherMark(Map<?, ?> user) {
+        return isHeadTeacherFlag(user.get("is_head_teacher"))
+                || isHeadTeacherRoleType(user.get("role_type"));
+    }
+
+    private boolean isHeadTeacherFlag(Object value) {
         if (value instanceof Boolean flag) {
             return flag;
         }
@@ -402,6 +408,24 @@ public class HttpDingTalkClient implements DingTalkClient {
             return "1".equals(normalized)
                     || "true".equalsIgnoreCase(normalized)
                     || "head_teacher".equalsIgnoreCase(normalized)
+                    || "班主任".equals(normalized);
+        }
+        return false;
+    }
+
+    /**
+     * {@code role_type} 的班主任标识：数字 1，或 HEAD_TEACHER / head_teacher /
+     * headteacher / 班主任。其他值（如普通任课老师）绝不误判。
+     */
+    private boolean isHeadTeacherRoleType(Object value) {
+        if (value instanceof Number number) {
+            return number.intValue() == 1;
+        }
+        if (value instanceof String text) {
+            String normalized = text.trim();
+            return "1".equals(normalized)
+                    || "HEAD_TEACHER".equalsIgnoreCase(normalized)
+                    || "HEADTEACHER".equalsIgnoreCase(normalized)
                     || "班主任".equals(normalized);
         }
         return false;

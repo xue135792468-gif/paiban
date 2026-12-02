@@ -283,6 +283,24 @@ class HttpDingTalkClientTest {
     }
 
     @Test
+    void roleTypeMarksTheHeadTeacherWithoutTheIsHeadTeacherFlag() {
+        expectToken();
+        server.expect(requestTo(containsString("/topapi/edu/user/list")))
+                .andRespond(withSuccess("""
+                        {"errcode":0,"result":{"user_list":[
+                            {"userid":"s1","role":"student"},
+                            {"userid":"t-head-1","role":"teacher","role_type":"HEAD_TEACHER"},
+                            {"userid":"t-head-2","role":"teacher","role_type":1},
+                            {"userid":"t-plain","role":"teacher","role_type":"subject_teacher"}],
+                            "has_more":false}}""", MediaType.APPLICATION_JSON));
+
+        assertThat(client().getHomeSchoolClassRoster(558L))
+                .isEqualTo(new DingHomeSchoolClassRoster(
+                        558L, 1, List.of("t-head-1", "t-head-2")));
+        server.verify();
+    }
+
+    @Test
     void singleTeacherWithoutHeadTeacherFlagBecomesTheCandidate() {
         expectToken();
         server.expect(requestTo(containsString("/topapi/edu/user/list")))
