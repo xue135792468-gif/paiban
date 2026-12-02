@@ -486,6 +486,8 @@ public class LifecycleService {
             case CLASS -> classes.findById(id).ifPresent(row -> {
                 row.setDeletedAt(now);
                 row.setActive(false);
+                // 释放家校部门 id，重新同步同名班级时不与回收站里的旧行撞唯一键。
+                row.setDingtalkDeptId(null);
             });
             case COURSE -> courses.findById(id).ifPresent(row -> {
                 row.setDeletedAt(now);
@@ -494,6 +496,8 @@ public class LifecycleService {
             case GRADE -> grades.findById(id).ifPresent(row -> {
                 row.setDeletedAt(now);
                 row.setActive(false);
+                // 同上：软删除年级时把外部部门 id 置空，避免重新同步冲突。
+                row.setDingtalkDeptId(null);
             });
             case SEMESTER -> semesters.findById(id).ifPresent(row -> {
                 row.setDeletedAt(now);
