@@ -184,22 +184,21 @@ test('钉钉双通讯录：内部预演匹配依据、工作通知探针与家�
       page.locator('.el-message').filter({ hasText: '测试工作通知已发送至' }),
     ).toBeVisible()
 
-    // ---------- 家校通讯录：目标学期 ----------
+    // ---------- 家校通讯录：专用目标学期 ----------
+    // 总是新建专用学期：全量套件里的 current 可能已被其他 spec 造出年级/班级，
+    // 复用会让首页「1 年级 · 2 班」断言被污染。记录原 current 供 finally 恢复。
     const currentSemester = await apiCall(api, token, 'get', '/semesters/current')
     if (currentSemester?.id) {
       originalCurrentSemesterId = currentSemester.id
-      targetSemesterId = currentSemester.id
-      targetSemesterName = currentSemester.name
-    } else {
-      const created = await apiCall(api, token, 'post', '/semesters', {
-        name: `E2E双通讯录学期${suffix}`,
-        startDate: '2025-09-01',
-        endDate: '2026-01-20',
-      })
-      targetSemesterId = created.id
-      targetSemesterName = created.name
-      await apiCall(api, token, 'post', `/semesters/${targetSemesterId}/set-current`)
     }
+    const createdTargetSemester = await apiCall(api, token, 'post', '/semesters', {
+      name: `E2E双通讯录学期${suffix}`,
+      startDate: '2025-09-01',
+      endDate: '2026-01-20',
+    })
+    targetSemesterId = createdTargetSemester.id
+    targetSemesterName = createdTargetSemester.name
+    await apiCall(api, token, 'post', `/semesters/${targetSemesterId}/set-current`)
 
     await apiCall(api, token, 'post', '/e2e/dingtalk/home-school', {
       departments: [
