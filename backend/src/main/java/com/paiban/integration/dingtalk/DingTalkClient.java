@@ -1,6 +1,8 @@
 package com.paiban.integration.dingtalk;
 
 import com.paiban.integration.domain.DingDepartment;
+import com.paiban.integration.domain.DingHomeSchoolClassRoster;
+import com.paiban.integration.domain.DingHomeSchoolDept;
 import com.paiban.integration.domain.DingUser;
 import java.util.List;
 
@@ -23,6 +25,22 @@ public interface DingTalkClient {
 
     /** One cursor page of a department's users ({@code topapi/v2/user/list}). */
     DingUserPage listUsers(long departmentId, long cursor, int size);
+
+    /**
+     * 家校通讯录：{@code superId} 下的直接子部门（{@code topapi/edu/dept/list}）。
+     * {@code null} 表示从根节点开始。默认实现保持既有测试桩可编译。
+     */
+    default List<DingHomeSchoolDept> listHomeSchoolDepartments(Long superId) {
+        throw new UnsupportedOperationException("家校通讯录部门接口未实现");
+    }
+
+    /**
+     * 家校通讯录：一个班级部门的学生人数与班主任 userid
+     * （{@code topapi/edu/user/list}）。
+     */
+    default DingHomeSchoolClassRoster getHomeSchoolClassRoster(long classDeptId) {
+        throw new UnsupportedOperationException("家校通讯录成员接口未实现");
+    }
 
     boolean sendWorkNotification(String dingtalkUserId, String title, String markdown, String link);
 }

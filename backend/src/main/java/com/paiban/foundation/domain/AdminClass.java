@@ -42,6 +42,9 @@ public class AdminClass {
     @Column(nullable = false)
     private boolean active = true;
 
+    @Column(name = "dingtalk_dept_id")
+    private Long dingtalkDeptId;
+
     @Column(name = "deleted_at")
     private Instant deletedAt;
 }

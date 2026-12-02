@@ -13,5 +13,7 @@ public interface GradeRepository extends JpaRepository<Grade, Long> {
 
     Optional<Grade> findBySemesterIdAndName(Long semesterId, String name);
 
+    Optional<Grade> findBySemesterIdAndDingtalkDeptId(Long semesterId, Long dingtalkDeptId);
+
     boolean existsBySemesterIdAndName(Long semesterId, String name);
 }

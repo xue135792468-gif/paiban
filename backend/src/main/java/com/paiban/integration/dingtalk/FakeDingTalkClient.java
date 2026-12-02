@@ -1,7 +1,10 @@
 package com.paiban.integration.dingtalk;
 
 import com.paiban.integration.domain.DingDepartment;
+import com.paiban.integration.domain.DingHomeSchoolClassRoster;
+import com.paiban.integration.domain.DingHomeSchoolDept;
 import com.paiban.integration.domain.DingUser;
+import com.paiban.integration.domain.HomeSchoolDeptType;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -28,6 +31,9 @@ public class FakeDingTalkClient implements DingTalkClient {
     private final Map<Long, DingTalkApiException> userListFailures = new ConcurrentHashMap<>();
     private final Map<Long, Integer> userListCalls = new ConcurrentHashMap<>();
     private final Set<Long> stuckCursorDepartments = ConcurrentHashMap.newKeySet();
+    private final Map<Long, DingHomeSchoolDept> homeSchoolDepartments = new LinkedHashMap<>();
+    private final Map<Long, DingHomeSchoolClassRoster> homeSchoolRosters = new LinkedHashMap<>();
+    private DingTalkApiException homeSchoolFailure;
     private int pageSizeLimit = 100;
 
     public FakeDingTalkClient() {
@@ -48,6 +54,9 @@ public class FakeDingTalkClient implements DingTalkClient {
         userListFailures.clear();
         userListCalls.clear();
         stuckCursorDepartments.clear();
+        homeSchoolDepartments.clear();
+        homeSchoolRosters.clear();
+        homeSchoolFailure = null;
         departments.put(ROOT_DEPARTMENT_ID, new DingDepartment(ROOT_DEPARTMENT_ID, "根部门", null));
         usersByDepartment.put(ROOT_DEPARTMENT_ID, new LinkedHashMap<>());
         return this;
@@ -87,6 +96,29 @@ public class FakeDingTalkClient implements DingTalkClient {
     /** 票 04：让 {@code user/list} 永远报告「还有下一页」但游标不推进，测试坏分页。 */
     public synchronized FakeDingTalkClient stuckUserListCursor(long departmentId) {
         stuckCursorDepartments.add(departmentId);
+        return this;
+    }
+
+    /** 家校通讯录：追加一个确定性的部门节点。 */
+    public synchronized FakeDingTalkClient addHomeSchoolDepartment(
+            long deptId, String name, HomeSchoolDeptType deptType, Long parentDeptId) {
+        homeSchoolDepartments.put(
+                deptId, new DingHomeSchoolDept(deptId, name, deptType, parentDeptId));
+        return this;
+    }
+
+    /** 家校通讯录：配置一个班级的学生人数与班主任列表。 */
+    public synchronized FakeDingTalkClient setHomeSchoolClassRoster(
+            long classDeptId, int studentCount, List<String> headTeacherUserIds) {
+        homeSchoolRosters.put(
+                classDeptId,
+                new DingHomeSchoolClassRoster(classDeptId, studentCount, headTeacherUserIds));
+        return this;
+    }
+
+    /** 家校通讯录：模拟权限或网络失败，两种读取都会抛出同一个异常。 */
+    public synchronized FakeDingTalkClient failHomeSchool(DingTalkApiException failure) {
+        this.homeSchoolFailure = failure;
         return this;
     }
 
@@ -156,6 +188,25 @@ public class FakeDingTalkClient implements DingTalkClient {
         int from = (int) Math.min(Math.max(cursor, 0), all.size());
         int to = Math.min(from + effectiveSize, all.size());
         return new DingUserPage(all.subList(from, to), to < all.size(), to);
+    }
+
+    @Override
+    public synchronized List<DingHomeSchoolDept> listHomeSchoolDepartments(Long superId) {
+        if (homeSchoolFailure != null) {
+            throw homeSchoolFailure;
+        }
+        return homeSchoolDepartments.values().stream()
+                .filter(department -> Objects.equals(department.parentDeptId(), superId))
+                .toList();
+    }
+
+    @Override
+    public synchronized DingHomeSchoolClassRoster getHomeSchoolClassRoster(long classDeptId) {
+        if (homeSchoolFailure != null) {
+            throw homeSchoolFailure;
+        }
+        return homeSchoolRosters.getOrDefault(
+                classDeptId, new DingHomeSchoolClassRoster(classDeptId, 0, List.of()));
     }
 
     @Override
