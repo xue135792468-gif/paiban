@@ -22,3 +22,7 @@
 - [ ] 在冻结验证运行（`scripts/verify-run.sh <run-id> --full`）中全量通过所有门禁：`SOURCE_IDENTICAL=1`、全部仓库守卫（含 SFC ≤ 600 行、module boundaries、migration versions 含 `V69__dingtalk_home_school_external_ids.sql`、blank checks、ticket statuses、AI HTTP timeouts）、前端 `eslint --max-warnings 0` / `vue-tsc -b && vite build` / Vitest 全绿、后端 `./mvnw -B verify` 全绿、全套 Playwright E2E 全绿。
 - [ ] 完成双轴 `/code-review`（Standards 轴对照 `CODING_STANDARDS.md`，Spec 轴对照 `spec.md` 与 `ADR-0041`），所有阻断与边界缺陷均在最终验证前修复并通过回归测试。
 - [ ] 按 `docs/agents/issue-tracker.md` 约定，在本票 `## Delivery record` 集中记录唯一一份实测统计与验证回执链接，并在 `.scratch/HANDOFF.md` 更新本次交付状态指针（不重复抄写统计数字）。
+
+## Delivery record
+
+- 最终全量门禁与双轴 code review 由集成负责人在合并后执行；统计数字以 `.scratch/verification/<run-id>/` 收据为准，待回填。

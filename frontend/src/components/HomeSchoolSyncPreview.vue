@@ -211,7 +211,13 @@ function actionLabel(action: HomeSchoolAction): string {
 }
 
 function actionTagType(action: HomeSchoolAction): 'success' | 'primary' | 'info' {
-  return { CREATE: 'success', UPDATE: 'primary', UNCHANGED: 'info', SKIP: 'info' }[action]
+  const types = {
+    CREATE: 'success',
+    UPDATE: 'primary',
+    UNCHANGED: 'info',
+    SKIP: 'info',
+  } as const
+  return types[action]
 }
 </script>
 
