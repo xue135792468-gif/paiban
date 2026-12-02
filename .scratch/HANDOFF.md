@@ -2,9 +2,9 @@
 
 ## 当前状态（2026-12-01）
 
-- **第 1 期「可视化排课流程总控台、导航减法与双工作表任课表」已完成开发、双轴 `/code-review` 与全量门禁验收**，代码在分支 `feat/scheduling-pipeline-phase1`，待合入 `main`。
-  - 正式规格与交付记录见 [scheduling-pipeline-phase1/spec.md](scheduling-pipeline-phase1/spec.md) 与 [06-e2e-regression-verification-map-and-acceptance.md](scheduling-pipeline-phase1/issues/06-e2e-regression-verification-map-and-acceptance.md#delivery-record)。按 `docs/agents/issue-tracker.md` 约定，实测数据集中保留在该交付记录，不在此重复。
-  - **迁移版本调整**：`main` 分支已占用 `V60~V67`，故本次占位教师布尔列增量迁移顺延命名为 `V68__teacher_placeholder_flag.sql`（数据库 Flyway 推进至 **v68**）；同时保留 `onboarding_progress` 数据表不做破坏性删表，设置中心布局开关 `ui.pipeline.layout` 零迁移复用 `app_setting`。
+- 第 1 期排课流程总控台、导航精简与双工作表任课表已完成开发、双轴 `/code-review` 与全量门禁验收。代码位于分支 `feat/scheduling-pipeline-phase1`，待合入 `main`。
+  - 正式规格见 [scheduling-pipeline-phase1/spec.md](scheduling-pipeline-phase1/spec.md)，交付记录见 [06-e2e-regression-verification-map-and-acceptance.md](scheduling-pipeline-phase1/issues/06-e2e-regression-verification-map-and-acceptance.md#delivery-record)。按 `docs/agents/issue-tracker.md` 约定，实测数据只保留在该交付记录中，不在此重复。
+  - 因为 `main` 分支已占用 `V60` 至 `V67`，本次占位教师布尔列迁移顺延为 `V68__teacher_placeholder_flag.sql`，Flyway 版本推进至 v68。本次保留 `onboarding_progress` 表，不删表。布局设置键 `ui.pipeline.layout` 直接存入 `app_setting`，不新增数据库迁移。
 - 课程固排、固定活动占位与 AI 约束上下文锚定已完成开发与全量门禁验收，已合入 `main`（`a5c15f48`）。
   - 正式规格与交付记录见 [ai-constraint-grounding/spec.md](ai-constraint-grounding/spec.md) 与 [06-golden-eval-corpus-and-acceptance.md](ai-constraint-grounding/issues/06-golden-eval-corpus-and-acceptance.md#delivery-record)。按 `docs/agents/issue-tracker.md` 约定，实测数据集中保留在该交付记录，不在此重复。
 - **第二波 UX 改造已合并 `main`（[PR #36](https://github.com/xue135792468-gif/paiban/pull/36)，合并提交 `5deccb1e`），尚未部署生产。**
