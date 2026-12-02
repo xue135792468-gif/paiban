@@ -408,6 +408,46 @@ describe('SettingsView: 钉钉工作通知探针', () => {
   })
 })
 
+describe('SettingsView: 家校通讯录同步入口', () => {
+  it('点击预演家校通讯录后打开弹窗并按当前学期调用预演接口', async () => {
+    const homeSchoolPreviewFixture = {
+      success: true,
+      message: '',
+      gradesScanned: 1,
+      classesScanned: 1,
+      elapsedMs: 9,
+      grades: [],
+    }
+    httpMock.get.mockImplementation((url: string) => {
+      if (url === '/integrations/dingtalk/config') return Promise.resolve({ data: dingtalkConfig })
+      if (url === '/integrations/dingtalk/logs') return Promise.resolve({ data: [] })
+      if (url === '/settings') return Promise.resolve({ data: {} })
+      if (url === '/semesters') {
+        return Promise.resolve({
+          data: [
+            { id: 3, name: '2026 秋季学期', current: false },
+            { id: 4, name: '2027 春季学期', current: true },
+          ],
+        })
+      }
+      return Promise.resolve({ data: [] })
+    })
+    httpMock.post.mockResolvedValue({ data: homeSchoolPreviewFixture })
+
+    const wrapper = await mountView()
+    await wrapper.get('[data-testid="dingtalk-home-school-preview"]').trigger('click')
+    await flushPromises()
+
+    expect(httpMock.get).toHaveBeenCalledWith('/semesters')
+    expect(httpMock.post).toHaveBeenCalledWith(
+      '/integrations/dingtalk/home-school/sync/preview',
+      { semesterId: 4 },
+      { timeout: 180000 },
+    )
+    wrapper.unmount()
+  })
+})
+
 describe('SettingsView: 调代通知发送记录入口', () => {
   it('超级管理员看到发送记录入口', async () => {
     const wrapper = await mountView()

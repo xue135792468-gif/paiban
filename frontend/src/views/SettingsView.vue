@@ -58,6 +58,7 @@
           :logs="logs"
           @save="saveDingtalk"
           @preview="previewSync"
+          @home-school-preview="openHomeSchoolDialog"
           @cleared="reloadDingtalk"
         />
       </el-form>
@@ -76,6 +77,54 @@
         @confirm="confirmSync"
       />
     </el-card>
+
+    <el-dialog
+      v-model="homeSchoolVisible"
+      title="同步家校通讯录"
+      width="880px"
+      data-testid="home-school-dialog"
+    >
+      <div class="home-school-toolbar">
+        <span class="toolbar-label">目标学期</span>
+        <el-select
+          v-model="homeSchoolSemesterId"
+          data-testid="home-school-semester"
+          placeholder="选择学期"
+          style="width: 220px"
+          :disabled="homeSchoolPreviewing"
+          @change="previewHomeSchool"
+        >
+          <el-option
+            v-for="item in homeSchoolSemesters"
+            :key="item.id"
+            :label="item.name"
+            :value="item.id"
+          />
+        </el-select>
+        <el-button
+          :loading="homeSchoolPreviewing"
+          data-testid="home-school-repreview"
+          @click="previewHomeSchool"
+        >
+          重新预演
+        </el-button>
+        <span class="hint inline">只新增或更新年级、班级人数与班主任，绝不删除本地已有班级</span>
+      </div>
+      <HomeSchoolSyncPreview
+        v-if="homeSchoolPreview"
+        :preview="homeSchoolPreview"
+        :confirming="homeSchoolConfirming"
+        @confirm="confirmHomeSchool"
+      />
+      <el-alert
+        v-if="homeSchoolResult?.success"
+        :title="homeSchoolResultSummary"
+        type="success"
+        :closable="false"
+        show-icon
+        data-testid="home-school-result"
+      />
+    </el-dialog>
   </div>
 </template>
 
@@ -88,18 +137,33 @@ import PipelineLayoutCard from '@/components/settings/PipelineLayoutCard.vue'
 import NotificationDeliveryLogsCard from '@/components/settings/NotificationDeliveryLogsCard.vue'
 import SubstitutionPolicyCard from '@/components/settings/SubstitutionPolicyCard.vue'
 import DingTalkSyncPreview from '@/components/DingTalkSyncPreview.vue'
+import HomeSchoolSyncPreview from '@/components/HomeSchoolSyncPreview.vue'
 import DingtalkConnectionProbe from '@/components/settings/DingtalkConnectionProbe.vue'
 import DingtalkIntegrationActions from '@/components/settings/DingtalkIntegrationActions.vue'
 import { serverMessage } from '@/api/errors'
 import { useAuthStore } from '@/stores/auth'
 import { INTEGRATION_MANAGE_PERMISSION } from '@/constants/permissions'
-import type { DingTalkConfig, SyncConfirmRequest, SyncPreview, SyncResult } from '@/api/integration'
+import { confirmHomeSchoolSync, previewHomeSchoolSync } from '@/api/integration'
+import type {
+  DingTalkConfig,
+  HomeSchoolSyncPreview as HomeSchoolPreviewData,
+  HomeSchoolSyncResult,
+  SyncConfirmRequest,
+  SyncPreview,
+  SyncResult,
+} from '@/api/integration'
 
 interface SyncLog {
   id: number
   createdAt: string
   detail: string
   successRows: number
+}
+
+interface SemesterOption {
+  id: number
+  name: string
+  current: boolean
 }
 
 const form = ref<Record<string, string>>({})
@@ -121,6 +185,20 @@ const previewing = ref(false)
 const confirming = ref(false)
 const loadingLogs = ref(false)
 const auth = useAuthStore()
+
+const homeSchoolVisible = ref(false)
+const homeSchoolSemesters = ref<SemesterOption[]>([])
+const homeSchoolSemesterId = ref<number | null>(null)
+const homeSchoolPreview = ref<HomeSchoolPreviewData | null>(null)
+const homeSchoolPreviewing = ref(false)
+const homeSchoolConfirming = ref(false)
+const homeSchoolResult = ref<HomeSchoolSyncResult | null>(null)
+
+const homeSchoolResultSummary = computed(() => {
+  const result = homeSchoolResult.value
+  if (!result) return ''
+  return `同步完成：新增年级 ${result.gradesCreated} 个、更新年级 ${result.gradesUpdated} 个、新增班级 ${result.classesCreated} 个、更新班级 ${result.classesUpdated} 个、跳过 ${result.skipped} 个，耗时 ${result.elapsedMs} ms`
+})
 
 const canManageIntegration = computed(() => auth.hasPermission(INTEGRATION_MANAGE_PERMISSION))
 const canViewDeliveryLogs = computed(() => auth.hasPermission('substitution:view'))
@@ -221,6 +299,65 @@ async function confirmSync(request: SyncConfirmRequest) {
   }
 }
 
+async function openHomeSchoolDialog() {
+  homeSchoolVisible.value = true
+  homeSchoolResult.value = null
+  homeSchoolPreview.value = null
+  try {
+    const { data } = await http.get<SemesterOption[]>('/semesters')
+    homeSchoolSemesters.value = data
+    if (data.length === 0) {
+      ElMessage.warning('尚未创建学期，请先创建学期')
+      return
+    }
+    const target = data.find((item) => item.current) ?? data[0]
+    homeSchoolSemesterId.value = target.id
+    await previewHomeSchool()
+  } catch (e: any) {
+    ElMessage.error(serverMessage(e, '加载学期失败'))
+  }
+}
+
+async function previewHomeSchool() {
+  const semesterId = homeSchoolSemesterId.value
+  if (semesterId == null) return
+  homeSchoolPreviewing.value = true
+  homeSchoolPreview.value = null
+  homeSchoolResult.value = null
+  try {
+    const { data } = await previewHomeSchoolSync(semesterId)
+    homeSchoolPreview.value = data
+    if (!data.success) {
+      ElMessage.error(data.message)
+    }
+  } catch (e: any) {
+    ElMessage.error(serverMessage(e, '预演家校通讯录失败'))
+  } finally {
+    homeSchoolPreviewing.value = false
+  }
+}
+
+async function confirmHomeSchool(selectedClassDeptIds: number[]) {
+  const semesterId = homeSchoolSemesterId.value
+  if (semesterId == null) return
+  homeSchoolConfirming.value = true
+  try {
+    const { data } = await confirmHomeSchoolSync(semesterId, selectedClassDeptIds)
+    homeSchoolResult.value = data
+    if (data.success) {
+      ElMessage.success(data.message)
+      homeSchoolPreview.value = null
+      await loadLogs()
+    } else {
+      ElMessage.error(data.message)
+    }
+  } catch (e: any) {
+    ElMessage.error(serverMessage(e, '同步家校通讯录失败'))
+  } finally {
+    homeSchoolConfirming.value = false
+  }
+}
+
 onMounted(async () => {
   const jobs = [loadSettings()]
   if (canManageIntegration.value) {
@@ -281,6 +418,17 @@ h2 {
 }
 .sync-result {
   margin-bottom: 12px;
+}
+.home-school-toolbar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-bottom: 14px;
+}
+.toolbar-label {
+  font-size: 13px;
+  font-weight: 600;
 }
 .ai-row {
   display: flex;

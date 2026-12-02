@@ -1,4 +1,4 @@
-import { http } from '@/api/http'
+import { DINGTALK_SYNC_TIMEOUT_MS, http } from '@/api/http'
 
 /** Result of an organisation sync (`/integrations/{platform}/sync`). */
 export interface SyncResult {
@@ -135,6 +135,65 @@ export interface DingTalkTestNotificationResult {
 /** Verifies AgentId + the app's work-notification permission end to end. */
 export function sendDingTalkTestNotification() {
   return http.post<DingTalkTestNotificationResult>('/integrations/dingtalk/test-notification')
+}
+
+export type HomeSchoolAction = 'CREATE' | 'UPDATE' | 'UNCHANGED' | 'SKIP'
+
+export interface HomeSchoolClassPreview {
+  classDeptId: number
+  className: string
+  classAction: HomeSchoolAction
+  studentCount: number
+  headTeacherUserId: string | null
+  headTeacherName: string | null
+  warning: string | null
+  warningMessage: string | null
+}
+
+export interface HomeSchoolGradePreview {
+  gradeDeptId: number | null
+  gradeName: string
+  gradeAction: HomeSchoolAction
+  importable: boolean
+  classes: HomeSchoolClassPreview[]
+}
+
+export interface HomeSchoolSyncPreview {
+  success: boolean
+  message: string
+  gradesScanned: number
+  classesScanned: number
+  elapsedMs: number
+  grades: HomeSchoolGradePreview[]
+}
+
+export interface HomeSchoolSyncResult {
+  success: boolean
+  message: string
+  gradesCreated: number
+  gradesUpdated: number
+  classesCreated: number
+  classesUpdated: number
+  skipped: number
+  elapsedMs: number
+}
+
+/** Read-only home-school preview for the target semester. */
+export function previewHomeSchoolSync(semesterId: number) {
+  return http.post<HomeSchoolSyncPreview>(
+    '/integrations/dingtalk/home-school/sync/preview',
+    { semesterId },
+    { timeout: DINGTALK_SYNC_TIMEOUT_MS },
+  )
+}
+
+/** Writes the selected home-school classes into the target semester. */
+export function confirmHomeSchoolSync(semesterId: number, selectedClassDeptIds: number[]) {
+  return http.post<HomeSchoolSyncResult>(
+    '/integrations/dingtalk/home-school/sync/confirm',
+    { semesterId, selectedClassDeptIds },
+    { timeout: DINGTALK_SYNC_TIMEOUT_MS },
+  )
 }
 
 /**
