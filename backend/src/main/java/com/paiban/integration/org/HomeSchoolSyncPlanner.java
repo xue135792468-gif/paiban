@@ -154,7 +154,6 @@ public class HomeSchoolSyncPlanner {
         if (local == null) {
             action = "CREATE";
         } else if (!Objects.equals(local.getName(), name)
-                || local.getSortOrder() != sortOrder
                 || !Objects.equals(local.getDingtalkDeptId(), node.deptId())) {
             action = "UPDATE";
         } else {
@@ -190,9 +189,9 @@ public class HomeSchoolSyncPlanner {
             context.warnings.add(warning);
         }
 
-        LocalClassMatch local = grade == null || grade.existingGradeId == null
-                ? null
-                : matchClass(context.semesterId, node);
+        // 新建年级下也要继续按 dingtalkDeptId → name 匹配本地班级：同名班更新所属年级，
+        // 不能误判 CREATE 而撞 (semester_id, name) 唯一键。
+        LocalClassMatch local = grade == null ? null : matchClass(context.semesterId, node);
         String action = classAction(local, node, grade, studentCount, headTeacher);
         return new ClassPreview(
                 node.deptId(),

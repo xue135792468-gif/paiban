@@ -275,7 +275,70 @@ class HomeSchoolDirectorySyncIntegrationTest extends ApiIntegrationTest {
                 .isEqualTo(teacherId);
     }
 
-    // ---------- 6. 缺失班主任的班级确认后班主任为空，其余班级正常 ----------
+    // ---------- 6. 已有停用班级同步后保持停用，仅更新人数与班主任 ----------
+
+    @Test
+    void confirmDoesNotReactivateAnExistingDisabledClass() {
+        String admin = adminToken();
+        long semesterId = TestData.semester(admin);
+        createTeacher(admin, "家校周老师", "uid-homeroom");
+        buildTree();
+
+        confirm(admin, Map.of("semesterId", semesterId, "selectedClassDeptIds", List.of(CLASS_ONE_ONE)))
+                .then().statusCode(200);
+        long classId = jdbc.queryForObject(
+                "select id from admin_class where semester_id = ? and dingtalk_dept_id = ?",
+                Long.class, semesterId, CLASS_ONE_ONE);
+        as(admin).when().post("/api/classes/" + classId + "/disable").then().statusCode(200);
+        assertThat(jdbc.queryForObject("select active from admin_class where id = ?", Boolean.class, classId))
+                .isFalse();
+
+        long newHeadTeacherId = createTeacher(admin, "家校新班主任", "uid-new-head");
+        fakeDingTalk.setHomeSchoolClassRoster(CLASS_ONE_ONE, 43, List.of("uid-new-head"));
+
+        Response preview = preview(admin, Map.of("semesterId", semesterId))
+                .then().statusCode(200).extract().response();
+        assertThat(classView(gradeView(preview, "一年级"), CLASS_ONE_ONE).get("classAction"))
+                .isEqualTo("UPDATE");
+
+        confirm(admin, Map.of("semesterId", semesterId, "selectedClassDeptIds", List.of(CLASS_ONE_ONE)))
+                .then().statusCode(200);
+
+        Map<String, Object> updated = jdbc.queryForMap("select * from admin_class where id = ?", classId);
+        assertThat(updated.get("active")).as("已有班级的停用状态不得被同步重新启用").isEqualTo(false);
+        assertThat(((Number) updated.get("student_count")).intValue()).isEqualTo(43);
+        assertThat(((Number) updated.get("head_teacher_id")).longValue()).isEqualTo(newHeadTeacherId);
+    }
+
+    // ---------- 7. 已有年级的本地 sortOrder 不被同步覆盖 ----------
+
+    @Test
+    void confirmKeepsTheLocalGradeSortOrder() {
+        String admin = adminToken();
+        long semesterId = TestData.semester(admin);
+        createTeacher(admin, "家校孙老师", "uid-homeroom");
+        buildTree();
+        confirm(admin, Map.of("semesterId", semesterId, "selectedClassDeptIds", List.of(CLASS_ONE_ONE)))
+                .then().statusCode(200);
+        long gradeId = jdbc.queryForObject(
+                "select id from grade where semester_id = ? and dingtalk_dept_id = ?",
+                Long.class, semesterId, GRADE_ONE);
+        as(admin).body(Map.of("name", "一年级", "sortOrder", 5))
+                .when().put("/api/grades/" + gradeId)
+                .then().statusCode(200);
+
+        Response preview = preview(admin, Map.of("semesterId", semesterId))
+                .then().statusCode(200).extract().response();
+        assertThat(gradeView(preview, "一年级").get("gradeAction"))
+                .as("sortOrder 只是新建时的初始值，不参与更新判定").isEqualTo("UNCHANGED");
+
+        confirm(admin, Map.of("semesterId", semesterId, "selectedClassDeptIds", List.of(CLASS_ONE_ONE)))
+                .then().statusCode(200);
+        assertThat(jdbc.queryForObject("select sort_order from grade where id = ?", Integer.class, gradeId))
+                .isEqualTo(5);
+    }
+
+    // ---------- 8. 缺失班主任的班级确认后班主任为空，其余班级正常 ----------
 
     @Test
     void confirmLeavesMissingHeadTeacherEmptyAndKeepsOtherClassesLinked() {
@@ -298,7 +361,7 @@ class HomeSchoolDirectorySyncIntegrationTest extends ApiIntegrationTest {
                 Integer.class, semesterId, CLASS_ONE_TWO)).isEqualTo(38);
     }
 
-    // ---------- 7. 家校权限不足：200 + 友好指引，不抛 500 ----------
+    // ---------- 9. 家校权限不足：200 + 友好指引，不抛 500 ----------
 
     @Test
     void permissionDeniedDegradesToAFriendlyPreviewMessage() {
@@ -322,7 +385,7 @@ class HomeSchoolDirectorySyncIntegrationTest extends ApiIntegrationTest {
                 .contains(DingTalkApiException.HOME_SCHOOL_PERMISSION_GUIDANCE);
     }
 
-    // ---------- 8. 参数与权限 ----------
+    // ---------- 10. 参数与权限 ----------
 
     @Test
     void missingOrUnknownSemesterIsRejectedWith400() {

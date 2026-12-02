@@ -263,7 +263,10 @@ public class HomeSchoolSyncService {
             }
         }
         grade.setName(preview.gradeName());
-        grade.setSortOrder(preview.sortOrder());
+        if (preview.existingGradeId() == null) {
+            // 远端遍历序只是新建年级的初始值；已有年级保留管理员本地排序。
+            grade.setSortOrder(preview.sortOrder());
+        }
         grade.setDingtalkDeptId(preview.gradeDeptId());
         return grades.save(grade);
     }
@@ -294,7 +297,10 @@ public class HomeSchoolSyncService {
         adminClass.setHeadTeacherId(preview.headTeacherId());
         adminClass.setStudentCount(preview.studentCount());
         adminClass.setDingtalkDeptId(preview.classDeptId());
-        adminClass.setActive(true);
+        if (created) {
+            // 已有班级的启用/停用是本地管理动作，同步不得把它重新打开。
+            adminClass.setActive(true);
+        }
         AdminClass saved = classes.save(adminClass);
 
         TeachingClass teachingClass = teachingClasses.findByAdminClassId(saved.getId()).orElse(null);

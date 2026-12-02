@@ -139,8 +139,8 @@ class HomeSchoolSyncPlannerTest {
     }
 
     @Test
-    void existingGradeWithSameFieldsIsUnchanged() {
-        Grade local = grade(100, "一年级", 0, 10L);
+    void existingGradeWithSameNameAndDeptButDifferentSortOrderIsStillUnchanged() {
+        Grade local = grade(100, "一年级", 5, 10L);
         when(grades.findBySemesterIdAndDingtalkDeptId(SEMESTER, 10L)).thenReturn(Optional.of(local));
 
         HomeSchoolSyncPreview preview = planner.plan(
@@ -174,10 +174,24 @@ class HomeSchoolSyncPlannerTest {
     }
 
     @Test
-    void classUnderNewGradeIsAlwaysCreateEvenWhenSameNameExistsElsewhere() {
+    void classUnderNewGradeMatchesLocalSameNameAsUpdateAndKeepsExistingClassId() {
         AdminClass sameName = adminClass(501, 999, "一年级1班", 45, null, null);
         when(classes.findBySemesterIdAndName(SEMESTER, "一年级1班")).thenReturn(Optional.of(sameName));
 
+        HomeSchoolSyncPreview preview = planner.plan(
+                SEMESTER,
+                List.of(
+                        dept(10, "一年级", HomeSchoolDeptType.GRADE, null),
+                        dept(101, "一年级1班", HomeSchoolDeptType.CLASS, 10L)),
+                Map.of(101L, new DingHomeSchoolClassRoster(101, 41, List.of())));
+
+        ClassPreview matched = preview.grades().get(0).classes().get(0);
+        assertThat(matched.existingClassId()).isEqualTo(501L);
+        assertThat(matched.classAction()).isEqualTo("UPDATE");
+    }
+
+    @Test
+    void classUnderNewGradeWithoutLocalSameNameStaysCreate() {
         HomeSchoolSyncPreview preview = planner.plan(
                 SEMESTER,
                 List.of(
