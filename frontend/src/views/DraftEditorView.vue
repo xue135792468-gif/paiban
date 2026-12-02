@@ -94,6 +94,7 @@
           :drag-class-view="dragClassView"
           :foreign-teacher-periods="foreignBusyPeriods"
           :blocked-periods="blockedPeriods"
+          :blocked-activities="blockedActivities"
           :conflict-lesson-ids="
             validation?.conflicts.map((item) => item.lessonId).filter((id) => id != null) ?? []
           "
@@ -278,26 +279,9 @@ const {
 })
 
 const {
-  loading,
-  detail,
-  validation,
-  courses,
-  viewMode,
-  targetId,
-  draftEditable,
-  blockedPeriods,
-  filteredLessons,
-  unassigned,
-  hardConflicts,
-  blockers,
-  publishable,
-  scoreLabel,
-  targetOptions,
-  draftVersion,
-  rulesFingerprint,
-  resetTarget,
-  load,
-  lessonAt,
+  loading, detail, validation, courses, viewMode, targetId, draftEditable, blockedPeriods,
+  blockedActivities, filteredLessons, unassigned, hardConflicts, blockers, publishable,
+  scoreLabel, targetOptions, draftVersion, rulesFingerprint, resetTarget, load, lessonAt,
 } = useDraftEditor({
   draftId,
   canEdit,
@@ -309,27 +293,13 @@ const {
 })
 
 const locks = useDraftLocks({
-  draftId,
-  detail,
-  draftEditable,
-  viewMode,
-  targetId,
-  reload: load,
-  notify: ElMessage,
+  draftId, detail, draftEditable, viewMode, targetId, reload: load, notify: ElMessage,
 })
 const {
-  selectionMode,
-  selectedIds,
-  selectedCount,
-  dayOptions,
-  classScopeCount,
-  canUseClassScope,
-  lockedLessonIds,
-  toggleSelectionMode,
-  clearSelection: clearLockSelection,
-  confirmBatch,
+  selectionMode, selectedIds, selectedCount, dayOptions, classScopeCount, canUseClassScope,
+  lockedLessonIds, toggleSelectionMode, clearSelection: clearLockSelection, confirmBatch,
+  toggle: toggleLockSelection, lockSingle, unlockSingle,
 } = locks
-const { toggle: toggleLockSelection, lockSingle, unlockSingle } = locks
 
 const teacherSwap = useTeacherSwap({
   adjust,

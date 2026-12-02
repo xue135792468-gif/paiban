@@ -8,6 +8,8 @@ import com.paiban.foundation.domain.AdminClass;
 import com.paiban.foundation.domain.AdminClassRepository;
 import com.paiban.foundation.domain.Course;
 import com.paiban.foundation.domain.CourseRepository;
+import com.paiban.foundation.domain.Grade;
+import com.paiban.foundation.domain.GradeRepository;
 import com.paiban.foundation.domain.Period;
 import com.paiban.foundation.domain.PeriodRepository;
 import com.paiban.foundation.domain.Teacher;
@@ -79,6 +81,7 @@ public class ConstraintCopyService {
     private final TeacherRepository teachers;
     private final CourseRepository courses;
     private final AdminClassRepository adminClasses;
+    private final GradeRepository grades;
     private final PeriodRepository periods;
     private final RuleGroupRepository ruleGroups;
     private final ObjectMapper objectMapper;
@@ -93,6 +96,7 @@ public class ConstraintCopyService {
             TeacherRepository teachers,
             CourseRepository courses,
             AdminClassRepository adminClasses,
+            GradeRepository grades,
             PeriodRepository periods,
             RuleGroupRepository ruleGroups,
             ObjectMapper objectMapper,
@@ -105,6 +109,7 @@ public class ConstraintCopyService {
         this.teachers = teachers;
         this.courses = courses;
         this.adminClasses = adminClasses;
+        this.grades = grades;
         this.periods = periods;
         this.ruleGroups = ruleGroups;
         this.objectMapper = objectMapper;
@@ -127,7 +132,8 @@ public class ConstraintCopyService {
 
         MappingContext context = new MappingContext(
                 targetId, teacherMap(sourceId), courseMap(sourceId), targetClasses(targetId),
-                groupMap(sourceId), targetTimeGroups(targetId), targetSlots(targetId));
+                targetGrades(targetId), groupMap(sourceId), targetTimeGroups(targetId),
+                targetSlots(targetId));
 
         List<CopyRuleIssue> issues = new ArrayList<>();
         List<ConstraintEntry> newRows = new ArrayList<>();
@@ -265,6 +271,7 @@ public class ConstraintCopyService {
             Map<Long, Teacher> teachers,
             Map<Long, Course> courses,
             Map<Long, AdminClass> classes,
+            Map<Long, Grade> grades,
             Map<Long, RuleGroup> groups,
             Map<String, RuleGroup> targetTimeGroups,
             Set<String> slots) {}
@@ -292,6 +299,14 @@ public class ConstraintCopyService {
         Map<Long, AdminClass> byId = new HashMap<>();
         for (AdminClass item : adminClasses.findBySemesterIdAndDeletedAtIsNullOrderByGradeIdAscNameAsc(
                 targetId)) {
+            byId.put(item.getId(), item);
+        }
+        return byId;
+    }
+
+    private Map<Long, Grade> targetGrades(Long targetId) {
+        Map<Long, Grade> byId = new HashMap<>();
+        for (Grade item : grades.findBySemesterIdAndDeletedAtIsNullOrderBySortOrderAscNameAsc(targetId)) {
             byId.put(item.getId(), item);
         }
         return byId;
@@ -351,6 +366,7 @@ public class ConstraintCopyService {
             Map<String, Object> params, MappingContext context, List<String> reasons) {
         mapTeacher(params.get("teacherId"), context, reasons);
         mapCourse(params.get("courseId"), context, reasons);
+        mapGrade(params.get("gradeId"), context, reasons);
         mapClass(params.get("classId"), context, reasons);
         mapGroup(params.get("teacherGroupId"), RuleGroupType.TEACHER, context, reasons);
         mapGroup(params.get("courseGroupId"), RuleGroupType.COURSE, context, reasons);
@@ -372,6 +388,16 @@ public class ConstraintCopyService {
         }
         if (!context.classes().containsKey(id)) {
             reasons.add("行政班不在本学期：#" + id);
+        }
+    }
+
+    private void mapGrade(Object raw, MappingContext context, List<String> reasons) {
+        Long id = ConstraintSettings.longValue(raw);
+        if (id == null) {
+            return;
+        }
+        if (!context.grades().containsKey(id)) {
+            reasons.add("年级不在本学期：#" + id);
         }
     }
 

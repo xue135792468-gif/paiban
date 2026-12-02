@@ -1,14 +1,37 @@
 import { http } from '@/api/http'
 
+export type ResolutionAction = 'REPLACE_EXISTING' | 'REPLACE_NEW' | 'KEEP_AS_PLACEHOLDER'
+
+export interface TeacherResolution {
+  action: ResolutionAction
+  teacherId?: number | null
+  teacherName?: string | null
+}
+
+export interface SuspectedPlaceholder {
+  rawName: string
+  courses: string[]
+  classCount: number
+  reason: string
+  resolved: boolean
+  resolutionAction: ResolutionAction | null
+  resolvedTeacherId: number | null
+  resolvedTeacherName: string | null
+}
+
 export interface MatrixContext { semesterId: number; gradeId: number }
-export interface MatrixOptions { weeklyHours: Record<string, number>; saveAsDefaults: boolean }
+export interface MatrixOptions {
+  weeklyHours: Record<string, number>
+  saveAsDefaults: boolean
+  teacherResolutions?: Record<string, TeacherResolution>
+}
 type Action = 'CREATE' | 'UPDATE_TEACHER' | 'UPDATE_HOURS' | 'UPDATE' | 'UNCHANGED'
 interface Counts { created: number; updated: number; unchanged: number }
 
 export interface MatrixReport {
   previewKey?: string | null
   summary: { classes: Counts; teachers: Counts; courses: Counts; assignments: Counts }
-  teachers: { name: string; action: Action }[]
+  teachers: { name: string; action: Action; placeholder?: boolean }[]
   courses: {
     name: string
     action: Action
@@ -26,6 +49,22 @@ export interface MatrixReport {
   }[]
   errors: { row: number; field: string; message: string }[]
   warnings: { row: number; className: string; requested: number; available: number }[]
+  suspectedPlaceholders?: SuspectedPlaceholder[]
+}
+
+export interface ReplacePlaceholderPayload {
+  semesterId: number
+  gradeId?: number
+  placeholderTeacherId: number
+  targetTeacherId: number
+}
+
+export interface ReplacePlaceholderResult {
+  updatedCount: number
+  placeholderTeacherId: number
+  placeholderTeacherName: string
+  targetTeacherId: number
+  targetTeacherName: string
 }
 
 export const actionLabel: Record<Action, string> = {
@@ -58,4 +97,9 @@ export async function downloadMatrix(mode: 'template' | 'export', context: Matri
   link.download = mode === 'template' ? '任课表导入模板.xlsx' : '任课表.xlsx'
   link.click()
   setTimeout(() => URL.revokeObjectURL(url), 1000)
+}
+
+export async function replacePlaceholderTeacher(payload: ReplacePlaceholderPayload) {
+  const { data } = await http.post<ReplacePlaceholderResult>('/teaching-matrix/replace-placeholder', payload)
+  return data
 }

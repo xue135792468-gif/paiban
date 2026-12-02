@@ -76,7 +76,42 @@ public final class ConstraintEntryMatcher {
 
     public static boolean courseSlot(
             Map<String, Object> entry, Long courseId, int dayOfWeek, int periodNo) {
-        return course(entry, courseId) && slot(entry, dayOfWeek, periodNo);
+        return courseSlot(entry, courseId, null, null, dayOfWeek, periodNo);
+    }
+
+    public static boolean courseSlot(
+            Map<String, Object> entry, Long courseId, Long classId, Long gradeId,
+            int dayOfWeek, int periodNo) {
+        return courseScoped(entry, courseId, classId, gradeId) && slot(entry, dayOfWeek, periodNo);
+    }
+
+    public static boolean courseScoped(
+            Map<String, Object> entry, Long courseId, Long classId, Long gradeId) {
+        return course(entry, courseId) && matchesClassOrGradeScope(entry, classId, gradeId);
+    }
+
+    /**
+     * Scope filter for high-frequency course rules: absent {@code classId}/{@code gradeId}
+     * matches the whole school; a configured {@code classId} or {@code gradeId} narrows to
+     * that target. Invalid/unparseable values or rows specifying both never widen to whole
+     * school.
+     */
+    public static boolean matchesClassOrGradeScope(
+            Map<String, Object> entry, Long classId, Long gradeId) {
+        Object rawClass = entry.get(ConstraintParams.CLASS_ID);
+        Object rawGrade = entry.get(ConstraintParams.GRADE_ID);
+        if (rawClass != null && rawGrade != null) {
+            return false;
+        }
+        if (rawClass != null) {
+            Long configured = ConstraintSettings.longValue(rawClass);
+            return configured != null && Objects.equals(configured, classId);
+        }
+        if (rawGrade != null) {
+            Long configured = ConstraintSettings.longValue(rawGrade);
+            return configured != null && Objects.equals(configured, gradeId);
+        }
+        return true;
     }
 
     public static boolean dayOff(Map<String, Object> entry, Long teacherId, int dayOfWeek) {

@@ -278,7 +278,6 @@ async function tryDingTalkLogin() {
     if (!isActive()) return
     auth.setSession(data.token, data.user)
     ElMessage.success('钉钉免登成功')
-    // 落地还会 await /onboarding/status：把失效判定传进去，切密码/卸载后旧落地不得再跳转
     await landAfterLogin('/', isActive)
   } catch (ex: unknown) {
     if (!isActive()) return

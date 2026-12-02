@@ -46,6 +46,16 @@
         <el-table-column prop="name" label="姓名" min-width="130">
           <template #default="{ row }">
             <span>{{ row.name }}</span>
+            <el-tag
+              v-if="row.placeholder"
+              :key="`teacher-ph-${row.id}`"
+              type="warning"
+              size="small"
+              class="placeholder-tag"
+              disable-transitions
+            >
+              占位
+            </el-tag>
             <span v-if="suffixOf(row)" class="group-suffix" :data-testid="`teacher-group-suffix-${row.id}`">
               · {{ suffixOf(row) }}
             </span>
@@ -117,6 +127,14 @@
         <el-form-item label="状态" prop="active">
           <el-switch v-model="form.active" active-text="正常" inactive-text="已停用" />
         </el-form-item>
+        <el-form-item v-if="editingId != null && editingWasPlaceholder" label="占位标识">
+          <el-switch
+            v-model="form.placeholder"
+            data-testid="teacher-placeholder-switch"
+            active-text="占位教师"
+            inactive-text="已转为真实教师"
+          />
+        </el-form-item>
         <button
           type="button"
           class="more-toggle"
@@ -171,6 +189,7 @@ interface Teacher {
   email?: string | null
   subject?: string | null
   active: boolean
+  placeholder?: boolean
   dingtalkUserId?: string | null
   bindingStatus?: 'dingtalk' | 'none'
 }
@@ -222,10 +241,12 @@ const defaultForm = {
   email: '',
   subject: '',
   active: true,
+  placeholder: false,
   dingtalkUserId: '',
 }
 
 const form = reactive({ ...defaultForm })
+const editingWasPlaceholder = ref(false)
 const moreVisible = ref(false)
 
 const rules: FormRules = {
@@ -246,6 +267,7 @@ async function load() {
 
 function openCreate() {
   editingId.value = null
+  editingWasPlaceholder.value = false
   Object.assign(form, defaultForm)
   moreVisible.value = false
   dialogVisible.value = true
@@ -254,6 +276,7 @@ function openCreate() {
 
 function openEdit(row: Teacher) {
   editingId.value = row.id
+  editingWasPlaceholder.value = Boolean(row.placeholder)
   Object.assign(form, {
     name: row.name,
     employeeNo: row.employeeNo ?? '',
@@ -261,6 +284,7 @@ function openEdit(row: Teacher) {
     email: row.email ?? '',
     subject: row.subject ?? '',
     active: row.active ?? true,
+    placeholder: Boolean(row.placeholder),
     dingtalkUserId: row.dingtalkUserId ?? '',
   })
   moreVisible.value = Boolean(row.email?.trim() || row.dingtalkUserId?.trim())
@@ -280,6 +304,9 @@ async function submit() {
       email: form.email.trim() || null,
       subject: form.subject.trim() || null,
       active: form.active,
+    }
+    if (editingId.value != null && editingWasPlaceholder.value) {
+      payload.placeholder = form.placeholder
     }
     if (canManageIntegration.value) {
       // Empty string clears a binding; the backend treats an omitted field as unchanged.
@@ -375,6 +402,9 @@ onMounted(async () => {
 .group-suffix {
   color: var(--paiban-muted, #6b7280);
   font-size: 12px;
+}
+.placeholder-tag {
+  margin-left: 6px;
 }
 .group-filter-row {
   margin-bottom: 12px;

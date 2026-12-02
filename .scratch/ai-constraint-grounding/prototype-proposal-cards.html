@@ -1,0 +1,971 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>PROTOTYPE — AI 约束建议卡片原地补齐与四类诊断原型</title>
+  <style>
+    :root {
+      --bg: #f5f7fb;
+      --card: #ffffff;
+      --border: #dfe5ef;
+      --ink: #1f2937;
+      --muted: #64748b;
+      --primary: #2563eb;
+      --primary-soft: #eff6ff;
+      --success: #16a34a;
+      --success-bg: #f0fdf4;
+      --success-bd: #bbf7d0;
+      --warn: #d97706;
+      --warn-bg: #fffbeb;
+      --warn-bd: #fde68a;
+      --info: #475569;
+      --info-bg: #f8fafc;
+      --info-bd: #cbd5e1;
+      --danger: #dc2626;
+      --danger-bg: #fef2f2;
+      --danger-bd: #fecaca;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      background: var(--bg);
+      color: var(--ink);
+      line-height: 1.5;
+    }
+    .proto-banner {
+      background: #111827;
+      color: #f9fafb;
+      padding: 10px 20px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+      flex-wrap: wrap;
+      font-size: 13px;
+    }
+    .proto-badge {
+      background: #f59e0b;
+      color: #111827;
+      font-weight: 700;
+      padding: 2px 8px;
+      border-radius: 4px;
+      margin-right: 8px;
+      font-size: 12px;
+    }
+    .wrap {
+      max-width: 1320px;
+      margin: 18px auto;
+      padding: 0 16px 32px;
+      display: grid;
+      grid-template-columns: 1.35fr 0.9fr;
+      gap: 16px;
+      align-items: start;
+    }
+    @media (max-width: 980px) {
+      .wrap { grid-template-columns: 1fr; }
+    }
+    .panel {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 16px;
+      box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+    }
+    .tabs {
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+      margin-bottom: 14px;
+    }
+    .tab-btn {
+      border: 1px solid var(--border);
+      background: #fff;
+      color: var(--ink);
+      padding: 7px 12px;
+      border-radius: 8px;
+      cursor: pointer;
+      font-size: 13px;
+      font-weight: 500;
+    }
+    .tab-btn.active {
+      background: var(--primary);
+      border-color: var(--primary);
+      color: #fff;
+    }
+    .section-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+      margin-bottom: 10px;
+      flex-wrap: wrap;
+    }
+    .section-title {
+      font-size: 15px;
+      font-weight: 600;
+      margin: 0;
+    }
+    .muted { color: var(--muted); font-size: 12px; }
+    textarea {
+      width: 100%;
+      min-height: 68px;
+      padding: 10px 12px;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      font-family: inherit;
+      font-size: 13px;
+      resize: vertical;
+    }
+    .toolbar {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      margin-top: 10px;
+      flex-wrap: wrap;
+    }
+    .btn {
+      border: 1px solid var(--border);
+      background: #fff;
+      color: var(--ink);
+      padding: 6px 12px;
+      border-radius: 6px;
+      cursor: pointer;
+      font-size: 13px;
+      font-weight: 500;
+    }
+    .btn-primary {
+      background: var(--primary);
+      border-color: var(--primary);
+      color: #fff;
+    }
+    .btn-success {
+      background: var(--success);
+      border-color: var(--success);
+      color: #fff;
+    }
+    .btn:disabled {
+      opacity: 0.45;
+      cursor: not-allowed;
+    }
+    .btn-sm { padding: 4px 10px; font-size: 12px; }
+    .toggle-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      background: #f1f5f9;
+      padding: 4px 10px;
+      border-radius: 999px;
+      font-size: 12px;
+      cursor: pointer;
+    }
+    .counts {
+      margin: 14px 0 10px;
+      font-size: 13px;
+      color: var(--muted);
+    }
+    .cards {
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+    .card {
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 12px 14px;
+      background: #fbfcfe;
+    }
+    .card.status-READY { border-color: var(--success-bd); background: var(--success-bg); }
+    .card.status-NEEDS_INPUT { border-color: var(--warn-bd); background: var(--warn-bg); }
+    .card.status-UNSUPPORTED { border-color: var(--info-bd); background: var(--info-bg); }
+    .card.status-INVALID { border-color: var(--danger-bd); background: var(--danger-bg); }
+    .card-head {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    .tag {
+      font-size: 11px;
+      font-weight: 600;
+      padding: 2px 7px;
+      border-radius: 4px;
+      border: 1px solid transparent;
+    }
+    .tag-READY { color: #15803d; background: #dcfce7; border-color: #86efac; }
+    .tag-NEEDS_INPUT { color: #b45309; background: #fef3c7; border-color: #fcd34d; }
+    .tag-UNSUPPORTED { color: #334155; background: #e2e8f0; border-color: #cbd5e1; }
+    .tag-INVALID { color: #b91c1c; background: #fee2e2; border-color: #fca5a5; }
+    .diag-tag {
+      font-size: 11px;
+      padding: 2px 7px;
+      border-radius: 4px;
+      background: #fff;
+      border: 1px solid var(--border);
+      color: #334155;
+    }
+    .type-name { font-weight: 600; font-size: 14px; }
+    .source-quote { font-size: 12px; color: var(--muted); }
+    .explanation { margin: 8px 0 0; font-size: 13px; }
+    .equiv-banner {
+      margin-top: 8px;
+      padding: 7px 10px;
+      border-radius: 6px;
+      background: var(--primary-soft);
+      border: 1px solid #bfdbfe;
+      font-size: 12px;
+      color: #1e40af;
+    }
+    .diag-box {
+      margin-top: 8px;
+      padding: 9px 11px;
+      border-radius: 6px;
+      background: rgba(255, 255, 255, 0.85);
+      border: 1px dashed #cbd5e1;
+      font-size: 12px;
+    }
+    .diag-box strong { display: block; margin-bottom: 3px; }
+    .inline-editor {
+      margin-top: 10px;
+      padding: 10px;
+      border-radius: 6px;
+      background: #fff;
+      border: 1px solid var(--border);
+    }
+    .inline-title {
+      font-size: 12px;
+      font-weight: 600;
+      margin-bottom: 8px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+    }
+    .check-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(112px, 1fr));
+      gap: 6px;
+      margin-bottom: 10px;
+    }
+    .check-item {
+      display: flex;
+      align-items: center;
+      gap: 5px;
+      font-size: 12px;
+      padding: 4px 6px;
+      border: 1px solid var(--border);
+      border-radius: 5px;
+      cursor: pointer;
+      background: #f8fafc;
+    }
+    .row-actions {
+      display: flex;
+      gap: 8px;
+      align-items: center;
+      flex-wrap: wrap;
+      margin-top: 8px;
+    }
+    .entries-list {
+      margin: 8px 0 0;
+      padding-left: 18px;
+      font-size: 12px;
+      color: #334155;
+    }
+    .save-bar {
+      margin-top: 14px;
+      padding-top: 12px;
+      border-top: 1px solid var(--border);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+    .inspector pre {
+      background: #0f172a;
+      color: #e2e8f0;
+      padding: 10px;
+      border-radius: 6px;
+      font-size: 11px;
+      overflow-x: auto;
+      max-height: 240px;
+      margin: 6px 0 12px;
+    }
+    .rule-pill {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 6px 9px;
+      border-radius: 6px;
+      border: 1px solid var(--border);
+      background: #f8fafc;
+      font-size: 12px;
+      margin-bottom: 6px;
+    }
+    .toast {
+      margin-top: 8px;
+      padding: 8px 10px;
+      border-radius: 6px;
+      background: #ecfeff;
+      border: 1px solid #a5f3fc;
+      color: #155e75;
+      font-size: 12px;
+    }
+  </style>
+</head>
+<body>
+  <div class="proto-banner">
+    <div>
+      <span class="proto-badge">PROTOTYPE · 一次性交互原型</span>
+      仅用于核对「建议卡片原地一站式补齐」与「四类结构化诊断」状态机（无聊天窗口、零静默自动保存）
+    </div>
+    <button class="btn btn-sm" onclick="resetPrototype()">重置全部原型状态</button>
+  </div>
+
+  <div class="wrap">
+    <!-- Left: Constraint AI Panel + Cards -->
+    <div class="panel">
+      <div class="section-head">
+        <h2 class="section-title">用自然语言帮填表（形态保持：输入 → 卡片列表 → 勾选加入 → 统一保存）</h2>
+        <span class="muted">当前学期：2026-2027 第一学期 · 周一至周五 第1–8节</span>
+      </div>
+
+      <div class="tabs" id="tabs"></div>
+
+      <textarea id="inputBox" readonly></textarea>
+
+      <div class="toolbar">
+        <button class="btn btn-primary" onclick="runScenario()">生成建议（模拟单次模型调用）</button>
+        <label class="toggle-pill" id="homeroomToggleWrap" style="display:none;">
+          <input type="checkbox" id="hasHomeroomCourseToggle" onchange="toggleHomeroomCourse(this.checked)" />
+          <span>模拟当前任课表已有「班会」课程</span>
+        </label>
+        <span class="muted" id="callCounter">模型调用次数：0（补齐/建组均走 /resolve，不重复调模型）</span>
+      </div>
+
+      <div class="counts" id="countsLine"></div>
+      <div class="cards" id="cardsContainer"></div>
+
+      <div id="toastBox"></div>
+
+      <div class="save-bar">
+        <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
+          <button class="btn btn-primary" id="addSelectedBtn" onclick="addSelectedToRules()">添加到规则（已选 0 条）</button>
+          <span class="muted">加入后仍是未保存修改；统一「保存规则」后才生效。</span>
+        </div>
+        <button class="btn btn-success" id="saveAllBtn" onclick="saveAllRules()">统一保存规则（0 条待保存）</button>
+      </div>
+    </div>
+
+    <!-- Right: Live State Inspector -->
+    <div class="panel inspector">
+      <div class="section-head">
+        <h2 class="section-title">实时状态面板（State Inspector）</h2>
+        <span class="muted">验证无静默写库</span>
+      </div>
+
+      <div class="section-title" style="font-size:13px;">1. 本学期 RuleGroup（教师组 / 课程组 / 时间组）</div>
+      <div id="groupList" style="margin:6px 0 12px;"></div>
+
+      <div class="section-title" style="font-size:13px;">2. 待保存规则卡片（unsavedRuleCards）</div>
+      <div id="unsavedList" style="margin:6px 0 12px;"></div>
+
+      <div class="section-title" style="font-size:13px;">3. 已落库生效规则（savedRuleCards）</div>
+      <div id="savedList" style="margin:6px 0 12px;"></div>
+
+      <div class="section-title" style="font-size:13px;">4. 当前 Proposals 契约快照（含诊断类别与动作）</div>
+      <pre id="jsonDump"></pre>
+    </div>
+  </div>
+
+  <script>
+    const ALL_TEACHERS = [
+      { id: 101, name: '王明（校长/行政）' },
+      { id: 102, name: '李华（教务主任/行政）' },
+      { id: 103, name: '陈静（政教主任/行政）' },
+      { id: 104, name: '张伟甲（数学）' },
+      { id: 105, name: '张伟乙（物理）' },
+      { id: 106, name: '周敏（体育）' },
+    ];
+    const ALL_PERIODS = [1, 2, 3, 4, 5, 6, 7, 8];
+    const DAY_NAMES = { 1: '周一', 2: '周二', 3: '周三', 4: '周四', 5: '周五' };
+
+    const DIAG_LABELS = {
+      MISSING_DATA: '① 缺基础数据',
+      MISSING_DEFINITION_OR_AMBIGUOUS: '② 缺定义 / 重名歧义',
+      OUT_OF_CAPABILITY: '③ 超出系统能力边界',
+      CONFLICT_WITH_SCHEDULE_OR_RULES: '④ 与作息或已有规则矛盾',
+    };
+
+    const STATUS_LABELS = {
+      READY: '可加入',
+      NEEDS_INPUT: '待补齐',
+      UNSUPPORTED: '暂不支持',
+      INVALID: '矛盾/非法',
+    };
+
+    const SCENARIOS = [
+      {
+        id: 'homeroom',
+        title: '1. 班会课双路径分流',
+        input: '每周一第7节固定为班会课',
+        hasToggle: true,
+      },
+      {
+        id: 'rulegroup',
+        title: '2. 原地建 RuleGroup（行政）',
+        input: '所有行政周五上午不安排上课',
+      },
+      {
+        id: 'equivalent',
+        title: '3. 1→N 等价展开 + 缺节次补齐',
+        input: '每周五第7节固定为全体教师会议；音体美尽量排下午；王老师周三不排课',
+      },
+      {
+        id: 'diagnostics',
+        title: '4. 四类结构化拒答诊断对比',
+        input: '周一第7节固定班会；张老师周三下午不排；体育必须在操场上且操场同时最多2个班；王老师周一第99节不排',
+      },
+    ];
+
+    let state;
+
+    function initialState() {
+      return {
+        scenarioId: 'homeroom',
+        hasHomeroomCourse: false,
+        llmCalls: 0,
+        ruleGroups: [
+          { id: 1, type: 'TEACHER', name: '班主任', members: ['王明', '李华'], autoFilled: true },
+          { id: 2, type: 'COURSE', name: '音体美', members: ['音乐', '体育', '美术'], autoFilled: false },
+          { id: 3, type: 'TIME', name: '上午', members: ['第1–4节 (08:00–11:50)'], autoFilled: true },
+        ],
+        proposals: [],
+        selectedIds: new Set(),
+        unsavedRuleCards: [],
+        savedRuleCards: [
+          { label: '全校 · 周三第7节 不上课（活动：教研例会）', source: '预置' },
+        ],
+        inlineDrafts: {},
+        toast: '',
+      };
+    }
+
+    function resetPrototype() {
+      state = initialState();
+      runScenario();
+    }
+
+    function selectTab(id) {
+      state.scenarioId = id;
+      state.toast = '';
+      runScenario();
+    }
+
+    function toggleHomeroomCourse(val) {
+      state.hasHomeroomCourse = val;
+      runScenario();
+    }
+
+    function runScenario() {
+      state.llmCalls += 1;
+      state.selectedIds = new Set();
+      state.inlineDrafts = {};
+      state.toast = '';
+
+      if (state.scenarioId === 'homeroom') {
+        if (state.hasHomeroomCourse) {
+          state.proposals = [{
+            proposalId: 'p1',
+            sourceText: '每周一第7节固定为班会课',
+            type: 'COURSE_FIXED_SLOT',
+            typeName: '课程固排',
+            strength: 'HARD',
+            status: 'READY',
+            diagnosticCategory: null,
+            explanation: '检测到任课表已有「班会」课程：将开设「班会」的行政班固定安排在周一第7节。',
+            reason: '',
+            equivNote: '任课表命中课程「班会」，采用槽位锚定语义；未开设该课的班级不受强加。',
+            entries: ['范围：全校已设「班会」的班级 · 周一第7节 · 必须'],
+            actions: [],
+          }];
+        } else {
+          state.proposals = [{
+            proposalId: 'p1',
+            sourceText: '每周一第7节固定为班会课',
+            type: 'COURSE_FIXED_SLOT',
+            typeName: '课程固排',
+            strength: 'HARD',
+            status: 'NEEDS_INPUT',
+            diagnosticCategory: 'MISSING_DATA',
+            explanation: '将每周一第7节固定为班会课',
+            reason: '当前学期任课表中还没有「班会」课程的授课任务，无法生成课程固排。',
+            guidance: '若班会不占教师任课表（仅作为课表占位印出），建议直接转为「固定活动占位」；若需要排入班主任任课课时，请先去任课表建课。',
+            entries: [],
+            actions: [
+              { kind: 'CONVERT_TO_FIXED_ACTIVITY', label: '① 转为「固定活动占位」（课表/PDF 直接印出「班会」）' },
+              { kind: 'KEEP_GUIDANCE', label: '② 保留提示，稍后去任课表先建课' },
+            ],
+          }];
+        }
+      } else if (state.scenarioId === 'rulegroup') {
+        const existingAdmin = state.ruleGroups.find(g => g.type === 'TEACHER' && g.name === '行政');
+        if (existingAdmin) {
+          state.proposals = [{
+            proposalId: 'p1',
+            sourceText: '所有行政周五上午不安排上课',
+            type: 'TEACHER_UNAVAILABLE',
+            typeName: '教师禁排时段',
+            strength: 'HARD',
+            status: 'READY',
+            diagnosticCategory: null,
+            explanation: `教师组「行政」（${existingAdmin.members.join('、')}）周五上午（第1–4节）必须不排课。`,
+            reason: '',
+            equivNote: '已关联教师分组「行政」与时间组「上午」（第1–4节），展开为周五第1–4节。',
+            entries: [`教师组「行政」(${existingAdmin.members.length}人) × 周五第1、2、3、4节`],
+            actions: [],
+          }];
+        } else {
+          state.proposals = [{
+            proposalId: 'p1',
+            sourceText: '所有行政周五上午不安排上课',
+            type: 'TEACHER_UNAVAILABLE',
+            typeName: '教师禁排时段',
+            strength: 'HARD',
+            status: 'NEEDS_INPUT',
+            diagnosticCategory: 'MISSING_DEFINITION_OR_AMBIGUOUS',
+            explanation: '所有行政人员在周五上午第1–4节不排课。',
+            reason: '未找到名为「行政」的教师规则分组；系统不会从姓名中猜人。',
+            guidance: '请在下方直接勾选属于「行政」的教师并一键创建分组，创建后立即重验为可加入规则。',
+            entries: [],
+            actions: [{ kind: 'CREATE_RULE_GROUP', groupType: 'TEACHER', suggestedName: '行政' }],
+          }];
+          state.inlineDrafts['p1'] = { groupName: '行政', memberIds: [101, 102] };
+        }
+      } else if (state.scenarioId === 'equivalent') {
+        state.proposals = [
+          {
+            proposalId: 'p1',
+            sourceText: '每周五第7节固定为全体教师会议',
+            type: 'CLASS_UNAVAILABLE',
+            typeName: '每周不上课时段（固定活动占位）',
+            strength: 'HARD',
+            status: 'READY',
+            diagnosticCategory: null,
+            explanation: '全校周五第7节不上课，并在班级/全校/教师课表及导出 PDF 中印出「全体教师会议」。',
+            reason: '',
+            equivNote: '自然语言「全体教师开会」等价编译为全校固定活动占位（activityLabel="全体教师会议"）。',
+            entries: ['全校 · 周五第7节 · 活动名称「全体教师会议」· 必须'],
+            actions: [],
+          },
+          {
+            proposalId: 'p2',
+            sourceText: '音体美尽量排下午',
+            type: 'COURSE_UNAVAILABLE',
+            typeName: '课程禁排时段',
+            strength: 'SOFT',
+            status: 'READY',
+            diagnosticCategory: null,
+            explanation: '课程组「音体美」尽量避开每天上午第1–4节（等价于优先排到下午）。',
+            reason: '',
+            equivNote: '正反等价语义编译：「尽量排下午」→ 对课程组「音体美」在「上午（第1–4节）」生成尽量禁排（1→N 展开）。',
+            entries: ['课程组「音体美」× 周一至周五 第1–4节 · 尽量（权重 100）'],
+            actions: [],
+          },
+          {
+            proposalId: 'p3',
+            sourceText: '王老师周三不排课',
+            type: 'TEACHER_UNAVAILABLE',
+            typeName: '教师禁排时段',
+            strength: 'HARD',
+            status: 'NEEDS_INPUT',
+            diagnosticCategory: 'MISSING_DATA',
+            explanation: '王明在周三指定课节不排课。',
+            reason: '缺少具体课节（若需周三全天无课或仅部分节次，请在下方勾选）。',
+            guidance: '在卡片内直接勾选要禁排的课节后点击「补齐并重验」（不重复调用大模型）。',
+            entries: [],
+            actions: [{ kind: 'FILL_PERIODS', day: 3 }],
+          },
+        ];
+        state.inlineDrafts['p3'] = { periods: [5, 6] };
+      } else if (state.scenarioId === 'diagnostics') {
+        state.proposals = [
+          {
+            proposalId: 'p1',
+            sourceText: '周一第7节固定班会',
+            type: 'COURSE_FIXED_SLOT',
+            typeName: '课程固排',
+            strength: 'HARD',
+            status: 'NEEDS_INPUT',
+            diagnosticCategory: 'MISSING_DATA',
+            explanation: '固定周一第7节为班会课',
+            reason: '① 缺基础数据：当前任课表未开设「班会」课程。',
+            guidance: '可一键转为「固定活动占位」印在课表上，或保留提示去任课表先建课。',
+            entries: [],
+            actions: [
+              { kind: 'CONVERT_TO_FIXED_ACTIVITY', label: '转为「固定活动占位（班会）」' },
+              { kind: 'KEEP_GUIDANCE', label: '保留去任课表建课提示' },
+            ],
+          },
+          {
+            proposalId: 'p2',
+            sourceText: '张老师周三下午不排',
+            type: 'TEACHER_UNAVAILABLE',
+            typeName: '教师禁排时段',
+            strength: 'HARD',
+            status: 'NEEDS_INPUT',
+            diagnosticCategory: 'MISSING_DEFINITION_OR_AMBIGUOUS',
+            explanation: '张老师周三第5–8节不排课',
+            reason: '② 缺定义 / 重名歧义：「张老师」匹配到张伟甲、张伟乙 2 位教师。',
+            guidance: '请直接在下方下拉框选中目标教师后重验。',
+            entries: [],
+            actions: [{ kind: 'PICK_TEACHER', candidates: [104, 105] }],
+          },
+          {
+            proposalId: 'p3',
+            sourceText: '体育必须在操场上且操场同时最多2个班',
+            type: 'UNSUPPORTED',
+            typeName: '超出能力边界',
+            strength: 'INHERIT',
+            status: 'UNSUPPORTED',
+            diagnosticCategory: 'OUT_OF_CAPABILITY',
+            explanation: '场地类型限定与操场并发班级上限要求',
+            reason: '③ 超出系统能力边界：系统当前不维护教室/操场实体及并发容量上限。',
+            guidance: '替代方案：可通过「课程禁排时段」或「体育课程一天最多 N 节」错开各年级体育课节次。',
+            entries: [],
+            actions: [],
+          },
+          {
+            proposalId: 'p4',
+            sourceText: '王老师周一第99节不排',
+            type: 'TEACHER_UNAVAILABLE',
+            typeName: '教师禁排时段',
+            strength: 'HARD',
+            status: 'INVALID',
+            diagnosticCategory: 'CONFLICT_WITH_SCHEDULE_OR_RULES',
+            explanation: '王明在周一第99节不排课',
+            reason: '④ 与作息或已有规则矛盾：周一第99节不在本学期作息（第1–8节）内。',
+            guidance: '请核对学期作息表后修改节次，或在下方改为有效节次后重验。',
+            entries: [],
+            actions: [{ kind: 'FILL_PERIODS', day: 1 }],
+          },
+        ];
+        state.inlineDrafts['p2'] = { teacherId: 104 };
+        state.inlineDrafts['p4'] = { periods: [1] };
+      }
+      render();
+    }
+
+    function resolveAction(proposalId, actionKind) {
+      const p = state.proposals.find(item => item.proposalId === proposalId);
+      if (!p) return;
+
+      if (actionKind === 'CONVERT_TO_FIXED_ACTIVITY') {
+        p.type = 'CLASS_UNAVAILABLE';
+        p.typeName = '每周不上课时段（固定活动占位）';
+        p.status = 'READY';
+        p.diagnosticCategory = null;
+        p.reason = '';
+        p.guidance = '';
+        p.explanation = '已通过 /resolve 转为「固定活动占位」：全校周一第7节不上课，并在课表与导出 PDF 直接印出「班会」。';
+        p.entries = ['全校 · 周一第7节 · 活动名称「班会」· 必须'];
+        p.actions = [];
+        state.selectedIds.add(p.proposalId);
+        state.toast = '已调用 /resolve（0 次大模型调用）：卡片已转为固定活动占位并就绪。';
+      } else if (actionKind === 'KEEP_GUIDANCE') {
+        p.guidance = '已保留提示：请前往「任课表」为需要班会的行政班补齐「班会」授课任务后，再重新生成或手工添加「课程固排」。';
+        state.toast = '已保留去任课表先建课的指引，未写入任何规则草稿。';
+      } else if (actionKind === 'CREATE_RULE_GROUP') {
+        const draft = state.inlineDrafts[proposalId] || { groupName: '行政', memberIds: [] };
+        const name = (draft.groupName || '').trim();
+        if (!name || draft.memberIds.length === 0) {
+          state.toast = '请至少填写分组名称并勾选 1 位教师成员。';
+          render();
+          return;
+        }
+        const memberNames = ALL_TEACHERS
+          .filter(t => draft.memberIds.includes(t.id))
+          .map(t => t.name.split('（')[0]);
+        const newId = state.ruleGroups.length + 1;
+        state.ruleGroups.push({
+          id: newId,
+          type: 'TEACHER',
+          name,
+          members: memberNames,
+          autoFilled: false,
+        });
+        p.status = 'READY';
+        p.diagnosticCategory = null;
+        p.reason = '';
+        p.guidance = '';
+        p.explanation = `已创建教师组「${name}」（${memberNames.join('、')}）并通过 /resolve 重验：周五上午（第1–4节）必须不排课。`;
+        p.equivNote = `已关联新建教师组「${name}」（id=${newId}）+ 时间组「上午」（第1–4节）。`;
+        p.entries = [`教师组「${name}」(${memberNames.length}人) × 周五第1、2、3、4节 · 必须`];
+        p.actions = [];
+        state.selectedIds.add(p.proposalId);
+        state.toast = `已落库 RuleGroup「${name}」并完成 /resolve 重验（0 次大模型调用）。`;
+      } else if (actionKind === 'FILL_PERIODS') {
+        const draft = state.inlineDrafts[proposalId] || { periods: [] };
+        const periods = [...(draft.periods || [])].sort((a, b) => a - b);
+        if (periods.length === 0) {
+          state.toast = '请至少勾选 1 个有效课节。';
+          render();
+          return;
+        }
+        const day = (p.actions.find(a => a.kind === 'FILL_PERIODS') || {}).day || 3;
+        p.status = 'READY';
+        p.diagnosticCategory = null;
+        p.reason = '';
+        p.guidance = '';
+        p.explanation = `王明在${DAY_NAMES[day]}第${periods.join('、')}节必须不排课。`;
+        p.entries = periods.map(no => `王明 · ${DAY_NAMES[day]}第${no}节 · 必须`);
+        p.actions = [];
+        state.selectedIds.add(p.proposalId);
+        state.toast = '已通过 /resolve 补齐课节并重验为 READY（0 次大模型调用）。';
+      } else if (actionKind === 'PICK_TEACHER') {
+        const draft = state.inlineDrafts[proposalId] || {};
+        const teacher = ALL_TEACHERS.find(t => t.id === Number(draft.teacherId));
+        if (!teacher) return;
+        p.status = 'READY';
+        p.diagnosticCategory = null;
+        p.reason = '';
+        p.guidance = '';
+        p.explanation = `${teacher.name.split('（')[0]}周三下午（第5–8节）必须不排课。`;
+        p.entries = [`${teacher.name.split('（')[0]} · 周三第5、6、7、8节 · 必须`];
+        p.actions = [];
+        state.selectedIds.add(p.proposalId);
+        state.toast = '已通过 /resolve 指定同名教师并重验为 READY（0 次大模型调用）。';
+      }
+      render();
+    }
+
+    function toggleSelect(proposalId, checked) {
+      if (checked) state.selectedIds.add(proposalId);
+      else state.selectedIds.delete(proposalId);
+      render();
+    }
+
+    function toggleDraftMember(proposalId, teacherId, checked) {
+      const draft = state.inlineDrafts[proposalId];
+      const set = new Set(draft.memberIds || []);
+      if (checked) set.add(teacherId);
+      else set.delete(teacherId);
+      draft.memberIds = [...set];
+      render();
+    }
+
+    function toggleDraftPeriod(proposalId, periodNo, checked) {
+      const draft = state.inlineDrafts[proposalId];
+      const set = new Set(draft.periods || []);
+      if (checked) set.add(periodNo);
+      else set.delete(periodNo);
+      draft.periods = [...set];
+      render();
+    }
+
+    function addSelectedToRules() {
+      const readySelected = state.proposals.filter(
+        p => state.selectedIds.has(p.proposalId) && p.status === 'READY'
+      );
+      if (readySelected.length === 0) return;
+      readySelected.forEach(p => {
+        state.unsavedRuleCards.push({
+          label: `${p.typeName}：${p.entries.join('；')}`,
+          source: `AI 建议 (${p.proposalId})`,
+        });
+      });
+      state.selectedIds = new Set();
+      state.toast = `已将 ${readySelected.length} 条建议转为未保存规则卡片，仍需点击「统一保存规则」才生效。`;
+      render();
+    }
+
+    function saveAllRules() {
+      if (state.unsavedRuleCards.length === 0) return;
+      const count = state.unsavedRuleCards.length;
+      state.savedRuleCards.push(...state.unsavedRuleCards);
+      state.unsavedRuleCards = [];
+      state.toast = `已统一保存 ${count} 条规则到当前学期约束快照（PUT /api/constraints）。`;
+      render();
+    }
+
+    function render() {
+      const currentTab = SCENARIOS.find(s => s.id === state.scenarioId);
+      document.getElementById('tabs').innerHTML = SCENARIOS.map(s => `
+        <button class="tab-btn ${s.id === state.scenarioId ? 'active' : ''}" onclick="selectTab('${s.id}')">${s.title}</button>
+      `).join('');
+      document.getElementById('inputBox').value = currentTab.input;
+      document.getElementById('homeroomToggleWrap').style.display = currentTab.hasToggle ? 'inline-flex' : 'none';
+      document.getElementById('hasHomeroomCourseToggle').checked = state.hasHomeroomCourse;
+      document.getElementById('callCounter').textContent =
+        `模型调用次数：${state.llmCalls}（卡片补齐/建组均走 /resolve，不重复调模型）`;
+
+      const readyCount = state.proposals.filter(p => p.status === 'READY').length;
+      const needsCount = state.proposals.filter(p => p.status === 'NEEDS_INPUT').length;
+      const badCount = state.proposals.filter(p => p.status === 'UNSUPPORTED' || p.status === 'INVALID').length;
+      document.getElementById('countsLine').textContent =
+        `共 ${state.proposals.length} 条独立建议：${readyCount} 条可加入、${needsCount} 条待补齐、${badCount} 条暂不支持或矛盾。`;
+
+      document.getElementById('cardsContainer').innerHTML = state.proposals.map(p => {
+        const checked = state.selectedIds.has(p.proposalId) ? 'checked' : '';
+        const disabled = p.status !== 'READY' ? 'disabled' : '';
+        const diagTag = p.diagnosticCategory
+          ? `<span class="diag-tag">${DIAG_LABELS[p.diagnosticCategory]}</span>`
+          : '';
+        const equivHtml = p.equivNote
+          ? `<div class="equiv-banner"><strong>等价编译与透明展开：</strong>${p.equivNote}</div>`
+          : '';
+        const diagHtml = p.status !== 'READY'
+          ? `<div class="diag-box">
+               <strong>${p.reason}</strong>
+               ${p.guidance ? `<div class="muted" style="color:#334155;">${p.guidance}</div>` : ''}
+             </div>`
+          : '';
+        const entriesHtml = p.entries.length > 0
+          ? `<ul class="entries-list">${p.entries.map(e => `<li>${e}</li>`).join('')}</ul>`
+          : '';
+        const actionsHtml = renderActions(p);
+
+        return `
+          <article class="card status-${p.status}">
+            <div class="card-head">
+              <input type="checkbox" ${checked} ${disabled} onchange="toggleSelect('${p.proposalId}', this.checked)" />
+              <span class="tag tag-${p.status}">${STATUS_LABELS[p.status]}</span>
+              ${diagTag}
+              <span class="type-name">${p.typeName}</span>
+              <span class="source-quote">“${p.sourceText}”</span>
+            </div>
+            <p class="explanation">${p.explanation}</p>
+            ${equivHtml}
+            ${diagHtml}
+            ${actionsHtml}
+            ${entriesHtml}
+          </article>
+        `;
+      }).join('');
+
+      document.getElementById('toastBox').innerHTML = state.toast
+        ? `<div class="toast">${state.toast}</div>`
+        : '';
+
+      const readySelectedCount = state.proposals.filter(
+        p => state.selectedIds.has(p.proposalId) && p.status === 'READY'
+      ).length;
+      const addBtn = document.getElementById('addSelectedBtn');
+      addBtn.textContent = `添加到规则（已选 ${readySelectedCount} 条）`;
+      addBtn.disabled = readySelectedCount === 0;
+
+      const saveBtn = document.getElementById('saveAllBtn');
+      saveBtn.textContent = `统一保存规则（${state.unsavedRuleCards.length} 条待保存）`;
+      saveBtn.disabled = state.unsavedRuleCards.length === 0;
+
+      // Inspector
+      document.getElementById('groupList').innerHTML = state.ruleGroups.map(g => `
+        <div class="rule-pill">
+          <span><strong>[${g.type}] ${g.name}</strong> · ${g.members.join('、')}</span>
+          <span class="muted">${g.autoFilled ? '自动同步' : '手动维护'}</span>
+        </div>
+      `).join('');
+
+      document.getElementById('unsavedList').innerHTML = state.unsavedRuleCards.length === 0
+        ? '<div class="muted">（暂无待保存卡片）</div>'
+        : state.unsavedRuleCards.map(c => `
+          <div class="rule-pill" style="background:#fffbeb; border-color:#fde68a;">
+            <span>${c.label}</span><span class="muted">${c.source}</span>
+          </div>
+        `).join('');
+
+      document.getElementById('savedList').innerHTML = state.savedRuleCards.map(c => `
+        <div class="rule-pill" style="background:#f0fdf4; border-color:#bbf7d0;">
+          <span>${c.label}</span><span class="muted">${c.source}</span>
+        </div>
+      `).join('');
+
+      document.getElementById('jsonDump').textContent = JSON.stringify(
+        state.proposals.map(p => ({
+          proposalId: p.proposalId,
+          type: p.type,
+          status: p.status,
+          diagnosticCategory: p.diagnosticCategory,
+          entries: p.entries,
+        })),
+        null,
+        2
+      );
+    }
+
+    function renderActions(p) {
+      if (!p.actions || p.actions.length === 0) return '';
+      return p.actions.map(action => {
+        if (action.kind === 'CONVERT_TO_FIXED_ACTIVITY' || action.kind === 'KEEP_GUIDANCE') {
+          const cls = action.kind === 'CONVERT_TO_FIXED_ACTIVITY' ? 'btn-primary' : '';
+          return `<div class="row-actions">
+            <button class="btn btn-sm ${cls}" onclick="resolveAction('${p.proposalId}', '${action.kind}')">${action.label}</button>
+          </div>`;
+        }
+        if (action.kind === 'CREATE_RULE_GROUP') {
+          const draft = state.inlineDrafts[p.proposalId] || { groupName: action.suggestedName, memberIds: [] };
+          const checkboxes = ALL_TEACHERS.map(t => {
+            const chk = draft.memberIds.includes(t.id) ? 'checked' : '';
+            return `<label class="check-item">
+              <input type="checkbox" ${chk} onchange="toggleDraftMember('${p.proposalId}', ${t.id}, this.checked)" />
+              <span>${t.name}</span>
+            </label>`;
+          }).join('');
+          return `<div class="inline-editor">
+            <div class="inline-title">
+              <span>卡片原地创建教师分组</span>
+              <input type="text" value="${draft.groupName}" style="padding:3px 8px; border:1px solid #cbd5e1; border-radius:4px; font-size:12px;"
+                     oninput="state.inlineDrafts['${p.proposalId}'].groupName = this.value" />
+            </div>
+            <div class="check-grid">${checkboxes}</div>
+            <button class="btn btn-sm btn-primary" onclick="resolveAction('${p.proposalId}', 'CREATE_RULE_GROUP')">
+              创建「${draft.groupName || action.suggestedName}」分组并重验（/resolve）
+            </button>
+          </div>`;
+        }
+        if (action.kind === 'FILL_PERIODS') {
+          const draft = state.inlineDrafts[p.proposalId] || { periods: [] };
+          const checkboxes = ALL_PERIODS.map(no => {
+            const chk = draft.periods.includes(no) ? 'checked' : '';
+            return `<label class="check-item">
+              <input type="checkbox" ${chk} onchange="toggleDraftPeriod('${p.proposalId}', ${no}, this.checked)" />
+              <span>${DAY_NAMES[action.day]}第${no}节</span>
+            </label>`;
+          }).join('');
+          return `<div class="inline-editor">
+            <div class="inline-title"><span>原地补齐有效课节（${DAY_NAMES[action.day]}）</span></div>
+            <div class="check-grid">${checkboxes}</div>
+            <button class="btn btn-sm btn-primary" onclick="resolveAction('${p.proposalId}', 'FILL_PERIODS')">
+              补齐并重验（/resolve）
+            </button>
+          </div>`;
+        }
+        if (action.kind === 'PICK_TEACHER') {
+          const draft = state.inlineDrafts[p.proposalId] || { teacherId: action.candidates[0] };
+          const options = action.candidates.map(id => {
+            const t = ALL_TEACHERS.find(item => item.id === id);
+            const sel = Number(draft.teacherId) === id ? 'selected' : '';
+            return `<option value="${id}" ${sel}>${t.name}</option>`;
+          }).join('');
+          return `<div class="inline-editor">
+            <div class="inline-title"><span>选择同名候选教师</span></div>
+            <div class="row-actions">
+              <select style="padding:4px 8px; border:1px solid #cbd5e1; border-radius:4px; font-size:12px;"
+                      onchange="state.inlineDrafts['${p.proposalId}'].teacherId = Number(this.value)">
+                ${options}
+              </select>
+              <button class="btn btn-sm btn-primary" onclick="resolveAction('${p.proposalId}', 'PICK_TEACHER')">
+                确认对象并重验（/resolve）
+              </button>
+            </div>
+          </div>`;
+        }
+        return '';
+      }).join('');
+    }
+
+    resetPrototype();
+  </script>
+</body>
+</html>

@@ -179,8 +179,31 @@ describe('findRuleConflicts', () => {
     expect(conflicts[0].second.type).toBe('MAIN_SUBJECT_MORNING')
     expect(conflicts[0].members.map((member) => member.name)).toEqual(['数学'])
     expect(conflicts[0].slots).toEqual([
-      '周一第7节', '周二第7节', '周三第7节', '周四第7节', '周五第7节',
+      '周一第7节', '周二第7节', '周三第7节', '周五第7节'.replace('周五', '周四'), '周五第7节',
     ])
+  })
+
+  it('flags hard COURSE_FIXED_SLOT overlapping COURSE_UNAVAILABLE, CLASS_UNAVAILABLE or competing COURSE_FIXED_SLOT', () => {
+    const courseOverlap = findRuleConflicts([
+      card({ type: 'COURSE_UNAVAILABLE', courseId: 9, days: [1], periodNos: [1] }),
+      card({ type: 'COURSE_FIXED_SLOT', courseId: 9, days: [1], periodNos: [1] }),
+    ], context())
+    expect(courseOverlap).toHaveLength(1)
+    expect(courseOverlap[0].second.type).toBe('COURSE_FIXED_SLOT')
+
+    const classOverlap = findRuleConflicts([
+      card({ type: 'CLASS_UNAVAILABLE', classId: 1, days: [1], periodNos: [7] }),
+      card({ type: 'COURSE_FIXED_SLOT', courseId: 9, classId: 1, days: [1], periodNos: [7] }),
+    ], context())
+    expect(classOverlap).toHaveLength(1)
+    expect(classOverlap[0].members.map((m) => m.name)).toContain('班级1')
+
+    const competingCourses = findRuleConflicts([
+      card({ type: 'COURSE_FIXED_SLOT', courseId: 9, classId: 1, days: [2], periodNos: [3] }),
+      card({ type: 'COURSE_FIXED_SLOT', courseId: 10, classId: 1, days: [2], periodNos: [3] }),
+    ], context())
+    expect(competingCourses).toHaveLength(1)
+    expect(competingCourses[0].slots).toEqual(['周二第3节'])
   })
 })
 

@@ -123,4 +123,31 @@ describe('computeTargetPeriodStates', () => {
       tooltip: '王老师周一下午禁排',
     })
   })
+
+  it('拦截移出或占入 COURSE_FIXED_SLOT 固排槽位', () => {
+    const selected = lesson(1, { classId: 1, teacherId: 10, courseName: '数学', periodId: 101 })
+    const occupying = lesson(2, { classId: 1, teacherId: 20, courseName: '语文', periodId: 102 })
+
+    const states = computeTargetPeriodStates({
+      periods: [period(1, 1), period(1, 2)],
+      lessons: [selected, occupying],
+      selectedLesson: selected,
+      moveTargets: {
+        102: {
+          available: false,
+          conflicts: [
+            { type: 'CLASS_CONFLICT', message: '本班此时已有课', lessonId: 2 },
+            { type: 'COURSE_FIXED_SLOT', message: '高一(1)班 的 数学 在 周一第1节 设为课程固排', lessonId: 1 },
+          ],
+        },
+      },
+    })
+
+    expect(states[102]).toMatchObject({
+      status: 'blocked',
+      disabled: true,
+      label: '课程固排',
+      tooltip: '高一(1)班 的 数学 在 周一第1节 设为课程固排',
+    })
+  })
 })

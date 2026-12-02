@@ -94,11 +94,8 @@ public class OnboardingService {
         AppUser user = users.getByUsername(username);
         OnboardingProgress progress = progressRepository.findByUserId(user.getId()).orElse(null);
         List<HintDto> hints = hints();
-        boolean fresh = hints.stream().anyMatch(hint ->
-                ("classes".equals(hint.key()) || "periods".equals(hint.key())) && !hint.done());
         boolean skipped = progress != null && progress.isSkipped();
-        boolean showWizard = !skipped && progress == null && fresh;
-        return new StatusDto(showWizard, skipped, progress != null, hints);
+        return new StatusDto(false, skipped, progress != null, hints);
     }
 
     @Transactional(readOnly = true)

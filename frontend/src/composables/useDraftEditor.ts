@@ -3,7 +3,7 @@ import { ElMessage } from 'element-plus'
 import { serverMessage } from '@/api/errors'
 import { getDraft, getValidation, listCourses } from '@/api/draft'
 import { canPublishNow } from '@/components/draft/publishBlockers'
-import { blockedPeriodsForClass } from '@/components/draft/availability'
+import { blockedActivitiesForClass, blockedPeriodsForClass } from '@/components/draft/availability'
 import type {
   DraftCourse,
   DraftDetail,
@@ -40,6 +40,12 @@ export function useDraftEditor(options: DraftEditorOptions) {
   const blockedPeriods = computed(() =>
     viewMode.value === 'class'
       ? blockedPeriodsForClass(detail.value?.blockedSlots ?? [], targetId.value)
+      : {},
+  )
+
+  const blockedActivities = computed(() =>
+    viewMode.value === 'class'
+      ? blockedActivitiesForClass(detail.value?.blockedSlots ?? [], targetId.value)
       : {},
   )
 
@@ -121,6 +127,7 @@ export function useDraftEditor(options: DraftEditorOptions) {
     targetId,
     draftEditable,
     blockedPeriods,
+    blockedActivities,
     filteredLessons,
     unassigned,
     hardConflicts,

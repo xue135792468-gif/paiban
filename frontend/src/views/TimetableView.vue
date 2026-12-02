@@ -85,38 +85,13 @@
       </template>
 
       <template v-else>
-        <div class="grid" :style="{ gridTemplateColumns: `96px repeat(${days.length}, minmax(150px, 1fr))` }">
-          <div class="corner">节次</div>
-          <div v-for="day in days" :key="`h-${day}`" class="day-head">{{ dayName(day) }}</div>
-          <template v-for="row in periodRows" :key="`r-${row.periodNo}`">
-            <div class="row-head">
-              <div class="row-title">第{{ row.periodNo }}节</div>
-              <div class="row-time">{{ row.time }}</div>
-            </div>
-            <div v-for="day in days" :key="`c-${day}-${row.periodNo}`" class="cell">
-              <el-tooltip
-                v-if="cellAt(day, row.periodNo)"
-                :content="tooltip(cellAt(day, row.periodNo)!)"
-                placement="top"
-              >
-                <div class="lesson" :style="{ background: courseColor(cellAt(day, row.periodNo)!.courseId) }">
-                  <div class="lesson-course">
-                    {{ cellAt(day, row.periodNo)!.courseName }}
-                    <el-tag
-                      v-if="cellAt(day, row.periodNo)!.substituted"
-                      size="small"
-                      :type="cellAt(day, row.periodNo)!.substitutionType === 'SWAP' ? 'warning' : 'info'"
-                    >
-                      {{ cellAt(day, row.periodNo)!.substitutionType === 'SWAP' ? '调' : '代' }}
-                    </el-tag>
-                  </div>
-                  <div class="lesson-meta">{{ cellAt(day, row.periodNo)!.teacherName }}</div>
-                </div>
-              </el-tooltip>
-              <div v-else class="empty-cell">—</div>
-            </div>
-          </template>
-        </div>
+        <TimetableWeekGrid
+          :days="days"
+          :period-rows="periodRows"
+          :entries="entries"
+          :courses="courses"
+          :activity-at="activityAt"
+        />
       </template>
     </el-card>
   </div>
@@ -129,12 +104,23 @@ import { ElMessage } from 'element-plus'
 import { Download } from '@element-plus/icons-vue'
 import { http } from '@/api/http'
 import EmptyStateGuide from '@/components/EmptyStateGuide.vue'
+import TimetableWeekGrid from '@/components/timetable/TimetableWeekGrid.vue'
 import { canManageDrafts } from '@/constants/permissions'
 import { useAuthStore } from '@/stores/auth'
 import InfoTooltip from '@/components/InfoTooltip.vue'
 import { serverMessage } from '@/api/errors'
 import { today } from '@/components/substitution/types'
 import { buildTimetableQuery, resolveTimetableFilters } from '@/components/timetable/timetableQuery'
+import {
+  activityLabelAt,
+  buildClassActivityMap,
+  buildTeacherActivityMap,
+  emptyActivityBlocks,
+  formatSchoolCellText,
+  normalizeActivityBlocks,
+  slotKey,
+  type ActivityBlocksResponse,
+} from '@/components/timetable/activityBlocks'
 
 interface Entry {
   id: number
@@ -206,11 +192,10 @@ const classes = ref<Option[]>([])
 const teachers = ref<Option[]>([])
 const courses = ref<Course[]>([])
 const published = ref<PublishInfo | null | undefined>(undefined)
+const activityBlocks = ref<ActivityBlocksResponse>(emptyActivityBlocks())
 const loading = ref(false)
 // 引导期允许学校还没有当前学期；没有它时任何依赖学期的接口都会 400。
 const currentSemesterId = ref<number | null>(null)
-
-const palette = ['#AEC6CF', '#FFD1DC', '#B5EAD7', '#FFDAC1', '#C7CEEA', '#E2F0CB', '#F1C0E8', '#FDFD96']
 
 const days = computed(() => {
   const set = new Set<number>()
@@ -236,8 +221,24 @@ const targets = computed(() => {
   return teachers.value
 })
 
+const classActivityMap = computed(() => buildClassActivityMap(activityBlocks.value.classBlocks))
+const teacherActivityMap = computed(() => buildTeacherActivityMap(activityBlocks.value.teacherBlocks))
+
+const hasVisibleActivity = computed(() => {
+  if (!published.value) return false
+  if (mode.value === 'teacher') return Object.keys(teacherActivityMap.value).length > 0
+  if (mode.value === 'class' && targetId.value != null) {
+    return Object.keys(classActivityMap.value.get(targetId.value) ?? {}).length > 0
+  }
+  return false
+})
+
 const hasData = computed(() =>
-  mode.value === 'school' ? schoolGroups.value.length > 0 : entries.value.length > 0,
+  Boolean(published.value) && (
+    mode.value === 'school'
+      ? schoolGroups.value.length > 0
+      : entries.value.length > 0 || hasVisibleActivity.value
+  ),
 )
 
 // Without a published timetable the empty grid is a dead end, so point the
@@ -261,20 +262,24 @@ const schoolGroups = computed(() => {
   entries.value.forEach((entry) => {
     const group = map.get(entry.classId)
     if (group) {
-      group.cells[`${entry.dayOfWeek}-${entry.periodNo}`] = entry
+      group.cells[slotKey(entry.dayOfWeek, entry.periodNo)] = entry
     }
   })
-  return [...map.values()].filter((group) => Object.keys(group.cells).length > 0)
+  return [...map.values()].filter((group) =>
+    Object.keys(group.cells).length > 0 ||
+    Object.keys(classActivityMap.value.get(group.classId) ?? {}).length > 0,
+  )
 })
 
 function dayName(day: number) {
   return ['', '周一', '周二', '周三', '周四', '周五', '周六', '周日'][day] ?? `周${day}`
 }
 
-function schoolCell(group: { cells: Record<string, Entry> }, day: number, periodNo: number) {
-  const entry = group.cells[`${day}-${periodNo}`]
-  if (!entry) return ''
-  return `${entry.courseName} · ${entry.teacherName}${entry.substituted ? (entry.substitutionType === 'SWAP' ? '（调）' : '（代）') : ''}`
+function schoolCell(group: { classId: number; cells: Record<string, Entry> }, day: number, periodNo: number) {
+  const key = slotKey(day, periodNo)
+  const entry = group.cells[key]
+  const activity = classActivityMap.value.get(group.classId)?.[key] ?? ''
+  return formatSchoolCellText(entry, activity)
 }
 
 // ADR-0017: the school-wide table is virtualised instead of rendering every class at once.
@@ -308,21 +313,16 @@ const schoolColumns = computed(() => [
   })),
 ])
 
-function courseColor(courseId: number) {
-  const course = courses.value.find((item) => item.id === courseId)
-  return course?.color || palette[courseId % palette.length]
-}
-
-function cellAt(day: number, periodNo: number) {
-  return entries.value.find((entry) => entry.dayOfWeek === day && entry.periodNo === periodNo)
-}
-
-function tooltip(entry: Entry) {
-  const base = `${entry.courseName} · ${entry.teacherName}`
-  if (!entry.substituted) return base
-  const reason = entry.substitutionReason ? `；原因：${entry.substitutionReason}` : ''
-  const kind = entry.substitutionType === 'SWAP' ? '调课' : '代课'
-  return `${base}（${kind}）；原教师：${entry.originalTeacherName ?? '—'}${reason}；${entry.note ?? ''}`
+function activityAt(day: number, periodNo: number): string {
+  if (!published.value) return ''
+  return activityLabelAt(
+    mode.value,
+    targetId.value,
+    classActivityMap.value,
+    teacherActivityMap.value,
+    day,
+    periodNo,
+  )
 }
 
 function syncQuery() {
@@ -361,24 +361,38 @@ async function load() {
   if (currentSemesterId.value == null) {
     // 没有当前学期时班级/作息/课表接口都会 400，不发这些依赖请求。
     entries.value = []
+    activityBlocks.value = emptyActivityBlocks()
     return
   }
   loading.value = true
   try {
+    const blocksPromise = published.value
+      ? http.get('/timetable/activity-blocks').then((res) => normalizeActivityBlocks(res.data))
+      : Promise.resolve(emptyActivityBlocks())
     if (mode.value === 'school') {
-      const { data } = await http.get('/timetable/school', { params: { view: view.value, date: date.value } })
+      const [{ data }, blocks] = await Promise.all([
+        http.get('/timetable/school', { params: { view: view.value, date: date.value } }),
+        blocksPromise,
+      ])
       entries.value = data.entries
+      activityBlocks.value = blocks
     } else if (targetId.value != null) {
-      const { data } = await http.get(`/timetable/${mode.value}/${targetId.value}`, {
-        params: { view: view.value, date: date.value },
-      })
+      const [{ data }, blocks] = await Promise.all([
+        http.get(`/timetable/${mode.value}/${targetId.value}`, {
+          params: { view: view.value, date: date.value },
+        }),
+        blocksPromise,
+      ])
       entries.value = data
+      activityBlocks.value = blocks
     } else {
       entries.value = []
+      activityBlocks.value = await blocksPromise
     }
   } catch (e: any) {
     ElMessage.error(serverMessage(e, '加载课表失败'))
     entries.value = []
+    activityBlocks.value = emptyActivityBlocks()
   } finally {
     loading.value = false
   }
@@ -481,80 +495,5 @@ h2 {
 }
 .notice {
   margin-bottom: 0;
-}
-.grid {
-  display: grid;
-  border-top: 1px solid #eef0f5;
-  border-left: 1px solid #eef0f5;
-  min-width: 860px;
-}
-.corner,
-.day-head,
-.row-head,
-.cell {
-  border-right: 1px solid #eef0f5;
-  border-bottom: 1px solid #eef0f5;
-}
-.corner,
-.day-head {
-  background: #f8fafc;
-  padding: 10px 8px;
-  font-weight: 600;
-  text-align: center;
-  font-size: 13px;
-}
-.row-head {
-  padding: 8px;
-  background: #fbfcfe;
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  justify-content: center;
-}
-.row-title {
-  font-weight: 600;
-  font-size: 13px;
-}
-.row-time {
-  font-size: 11px;
-  color: var(--paiban-muted);
-}
-.cell {
-  min-height: 68px;
-  padding: 4px;
-  display: flex;
-  align-items: stretch;
-}
-.empty-cell {
-  color: #cbd2e0;
-  margin: auto;
-  font-size: 12px;
-}
-.lesson {
-  flex: 1;
-  border-radius: 8px;
-  padding: 6px 8px;
-  border: 1px solid rgba(0, 0, 0, 0.06);
-  color: #2b3245;
-  overflow: hidden;
-}
-.lesson-course {
-  font-weight: 600;
-  font-size: 13px;
-  display: flex;
-  align-items: center;
-  gap: 4px;
-}
-.lesson-meta {
-  font-size: 11px;
-  margin-top: 3px;
-  color: #4b5563;
-}
-.school-block {
-  margin-bottom: 28px;
-}
-.school-block h3 {
-  margin: 0 0 10px;
-  font-size: 15px;
 }
 </style>

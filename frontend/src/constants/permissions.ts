@@ -25,3 +25,21 @@ export const INTEGRATION_MANAGE_PERMISSION = 'integration:manage'
 export function canManageDrafts(has: (permission: string) => boolean): boolean {
   return DRAFT_MANAGER_PERMISSIONS.some((permission) => has(permission))
 }
+
+/**
+ * 排课流程总控台与返航条权限组合，与后端 `OnboardingController.pipeline` 保持一致。
+ */
+export const PIPELINE_MANAGER_PERMISSIONS = [
+  'semester:manage',
+  'foundation:manage',
+  'assignment:manage',
+  'constraint:manage',
+  'scheduling:run',
+  'scheduling:view',
+  'timetable:edit',
+  'timetable:publish',
+] as const
+
+export function canAccessSchedulingPipeline(has: (permission: string) => boolean): boolean {
+  return PIPELINE_MANAGER_PERMISSIONS.some((permission) => has(permission))
+}

@@ -43,7 +43,7 @@ class ConstraintScopedThresholdsCheckerTest {
         assertThat(List.of(ConstraintType.values()).stream()
                 .filter(ConstraintType::isEntryBacked)
                 .toList())
-                .hasSize(15)
+                .hasSize(16)
                 .contains(ConstraintType.TEACHER_MAX_PER_DAY,
                         ConstraintType.CLASS_MAX_PER_DAY,
                         ConstraintType.COURSE_MAX_PER_DAY,
@@ -252,6 +252,71 @@ class ConstraintScopedThresholdsCheckerTest {
                 .build();
 
         assertThat(violations(legacyOnly, twoLessons)).isEmpty();
+    }
+
+    @Test
+    void scopedCourseRulesEnforceGradeAndClassBoundariesInChecker() {
+        long grade9 = 90L;
+        long grade7 = 70L;
+        long class91 = 101L;
+        long class92 = 102L;
+        long class71 = 201L;
+
+        ConstraintConfig unavailableCfg = config(ConstraintType.COURSE_UNAVAILABLE, true, 100, Map.of());
+        ConstraintEntry unavailableGrade = entry(ConstraintType.COURSE_UNAVAILABLE,
+                Map.of("courseId", COURSE_MATH, "gradeId", grade9, "dayOfWeek", 1, "periodNo", 1));
+
+        ConstraintConfig morningCfg = config(ConstraintType.MAIN_SUBJECT_MORNING, false, 55, Map.of());
+        ConstraintEntry morningGrade9 = entry(ConstraintType.MAIN_SUBJECT_MORNING,
+                Map.of("courseId", COURSE_MATH, "gradeId", grade9, "beforePeriodNo", 1));
+        morningGrade9.setHard(true);
+        ConstraintEntry morningGrade7 = entry(ConstraintType.MAIN_SUBJECT_MORNING,
+                Map.of("courseId", COURSE_MATH, "gradeId", grade7, "beforePeriodNo", 4));
+        morningGrade7.setHard(false);
+        morningGrade7.setWeight(35);
+
+        ConstraintConfig maxCfg = config(ConstraintType.COURSE_MAX_PER_DAY, false, 50, Map.of());
+        ConstraintEntry maxGlobal = entry(ConstraintType.COURSE_MAX_PER_DAY,
+                Map.of("maxPerDay", 2));
+        maxGlobal.setHard(true);
+        ConstraintEntry maxGrade9 = entry(ConstraintType.COURSE_MAX_PER_DAY,
+                Map.of("courseId", COURSE_MATH, "gradeId", grade9, "maxPerDay", 1));
+        maxGrade9.setHard(false);
+        maxGrade9.setWeight(25);
+        ConstraintEntry maxClass91 = entry(ConstraintType.COURSE_MAX_PER_DAY,
+                Map.of("courseId", COURSE_MATH, "classId", class91, "maxPerDay", 2));
+        maxClass91.setHard(true);
+
+        ConstraintSettings settings = ConstraintSettings.from(
+                List.of(unavailableCfg, morningCfg, maxCfg),
+                List.of(unavailableGrade, morningGrade9, morningGrade7, maxGlobal, maxGrade9, maxClass91),
+                MAPPER);
+
+        PlanSnapshot snapshot = PlanFixtures.builder()
+                .adminClass(class91, "九（1）班", 45, null, grade9)
+                .adminClass(class92, "九（2）班", 45, null, grade9)
+                .adminClass(class71, "七（1）班", 45, null, grade7)
+                .teacher(TEACHER_A, "张老师", "数学")
+                .teacher(TEACHER_B, "李老师", "数学")
+                .course(COURSE_MATH, "数学", null)
+                .settings(settings)
+                // class91: Mon P1 (COURSE_UNAVAILABLE) + Mon P2 (MAIN_SUBJECT_MORNING), maxClass91=2 ok
+                .lesson(class91, COURSE_MATH, TEACHER_A, 0L, 1, 1)
+                .lesson(class91, COURSE_MATH, TEACHER_A, 0L, 1, 2)
+                // class92: Mon P2 + Mon P3 (2x MAIN_SUBJECT_MORNING hard + maxGrade9=1 soft 25)
+                .lesson(class92, COURSE_MATH, TEACHER_B, 0L, 1, 2)
+                .lesson(class92, COURSE_MATH, TEACHER_B, 0L, 1, 3)
+                // class71: Mon P1 + Mon P2 (0 hard, 0 soft)
+                .lesson(class71, COURSE_MATH, TEACHER_B, 0L, 1, 1)
+                .lesson(class71, COURSE_MATH, TEACHER_B, 0L, 1, 2)
+                .build();
+
+        List<ConstraintViolation> hard = violations(settings, snapshot);
+        assertThat(codes(hard, "COURSE_UNAVAILABLE")).hasSize(1);
+        assertThat(codes(hard, "MAIN_SUBJECT_MORNING")).hasSize(3);
+        assertThat(codes(hard, "COURSE_MAX_PER_DAY")).isEmpty();
+        assertThat(ConstraintChecker.softPenalty(context(settings, snapshot), views(snapshot)))
+                .isEqualTo(25);
     }
 
     // ------------------------------------------------------------------ helpers

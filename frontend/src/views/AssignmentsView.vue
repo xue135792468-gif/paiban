@@ -20,6 +20,9 @@
             :value="s.id"
           />
         </el-select>
+        <el-button v-if="canManage" plain data-testid="assignments-matrix-view" @click="router?.push('/data/teaching-matrix')">
+          返回任课表
+        </el-button>
         <el-button v-if="canManage" :disabled="!semesterId" @click="importVisible = true">
           <el-icon><Upload /></el-icon>
           <span>导入</span>
@@ -218,6 +221,7 @@
 
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref } from 'vue'
+import { useRouter } from 'vue-router'
 import { ElMessage, type FormInstance, type FormRules } from 'element-plus'
 import { Download, Plus, Upload } from '@element-plus/icons-vue'
 import { http } from '@/api/http'
@@ -289,6 +293,7 @@ interface FilterState {
 }
 
 const auth = useAuthStore()
+const router = useRouter()
 const canManage = computed(() => auth.hasPermission('assignment:manage'))
 
 const semesters = ref<Semester[]>([])

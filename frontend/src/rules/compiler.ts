@@ -44,6 +44,7 @@ export type RuleType =
   | 'CLASS_UNAVAILABLE'
   | 'TEACHER_UNAVAILABLE'
   | 'COURSE_UNAVAILABLE'
+  | 'COURSE_FIXED_SLOT'
   | 'COURSE_MAX_PER_DAY'
   | 'TEACHER_MAX_PER_DAY'
   | 'CLASS_MAX_PER_DAY'
@@ -61,6 +62,7 @@ export type RuleType =
 export const CLASS_UNAVAILABLE: RuleType = 'CLASS_UNAVAILABLE'
 export const TEACHER_UNAVAILABLE: RuleType = 'TEACHER_UNAVAILABLE'
 export const COURSE_UNAVAILABLE: RuleType = 'COURSE_UNAVAILABLE'
+export const COURSE_FIXED_SLOT: RuleType = 'COURSE_FIXED_SLOT'
 export const COURSE_MAX_PER_DAY: RuleType = 'COURSE_MAX_PER_DAY'
 export const TEACHER_MAX_PER_DAY: RuleType = 'TEACHER_MAX_PER_DAY'
 export const CLASS_MAX_PER_DAY: RuleType = 'CLASS_MAX_PER_DAY'
@@ -75,11 +77,12 @@ export const TEACHER_NO_FIRST_PERIOD: RuleType = 'TEACHER_NO_FIRST_PERIOD'
 export const TEACHER_DAY_OFF: RuleType = 'TEACHER_DAY_OFF'
 export const TEACHER_PREFERRED_SLOT: RuleType = 'TEACHER_PREFERRED_SLOT'
 
-/** The 16 types the sentence builder creates; the two system conflicts stay advanced-only. */
+/** The 17 types the sentence builder creates; the two system conflicts stay advanced-only. */
 export const RULE_TYPES: RuleType[] = [
   CLASS_UNAVAILABLE,
   TEACHER_UNAVAILABLE,
   COURSE_UNAVAILABLE,
+  COURSE_FIXED_SLOT,
   COURSE_MAX_PER_DAY,
   TEACHER_MAX_PER_DAY,
   CLASS_MAX_PER_DAY,
@@ -103,6 +106,7 @@ const KNOWN_ENTRY_BACKED = new Set<string>([
   'CLASS_UNAVAILABLE',
   'TEACHER_UNAVAILABLE',
   'COURSE_UNAVAILABLE',
+  'COURSE_FIXED_SLOT',
   'SAME_COURSE_ONCE_PER_DAY',
   'CONSECUTIVE_LESSONS',
   'COURSE_SPREAD',
@@ -143,6 +147,8 @@ interface RuleSpec {
   allowAnyTeacher: boolean
   course: CourseMode
   coursePlaceholder: string
+  /** High-frequency course rules allow optional mutually-exclusive gradeId / classId. */
+  allowCourseScope: boolean
   day: TimeMode
   periods: TimeMode
   amount: AmountSpec | null
@@ -156,7 +162,7 @@ function spec(
   label: string,
   target: Target,
   options: Partial<Pick<RuleSpec,
-    'allowSchool' | 'allowAnyTeacher' | 'course' | 'coursePlaceholder' |
+    'allowSchool' | 'allowAnyTeacher' | 'course' | 'coursePlaceholder' | 'allowCourseScope' |
     'day' | 'periods' | 'amount' | 'defaultWeight' | 'hardOnly'>> = {},
 ): RuleSpec {
   return {
@@ -168,6 +174,7 @@ function spec(
     allowAnyTeacher: options.allowAnyTeacher ?? false,
     course: options.course ?? 'ALL',
     coursePlaceholder: options.coursePlaceholder ?? '全部课程',
+    allowCourseScope: options.allowCourseScope ?? false,
     day: options.day ?? 'FORBIDDEN',
     periods: options.periods ?? 'FORBIDDEN',
     amount: options.amount ?? null,
@@ -185,10 +192,13 @@ export const RULE_SPECS: Record<RuleType, RuleSpec> = {
     day: 'REQUIRED', periods: 'REQUIRED',
   }),
   COURSE_UNAVAILABLE: spec(COURSE_UNAVAILABLE, 'TIME', '不排课', 'COURSE', {
-    course: 'REQUIRED', day: 'REQUIRED', periods: 'REQUIRED',
+    course: 'REQUIRED', allowCourseScope: true, day: 'REQUIRED', periods: 'REQUIRED',
+  }),
+  COURSE_FIXED_SLOT: spec(COURSE_FIXED_SLOT, 'TIME', '固定排课', 'COURSE', {
+    course: 'REQUIRED', allowCourseScope: true, day: 'REQUIRED', periods: 'REQUIRED', defaultWeight: 100,
   }),
   COURSE_MAX_PER_DAY: spec(COURSE_MAX_PER_DAY, 'QUANTITY', '每天最多 N 节', 'COURSE', {
-    course: 'OPTIONAL', coursePlaceholder: '全部课程',
+    course: 'OPTIONAL', coursePlaceholder: '全部课程', allowCourseScope: true,
     amount: { field: 'maxPerDay', label: '每天最多节数', min: 1, max: 8, defaultValue: 2 }, defaultWeight: 50,
   }),
   TEACHER_MAX_PER_DAY: spec(TEACHER_MAX_PER_DAY, 'QUANTITY', '每天最多 N 节', 'TEACHER', {
@@ -219,7 +229,7 @@ export const RULE_SPECS: Record<RuleType, RuleSpec> = {
     course: 'OPTIONAL', coursePlaceholder: '体育', defaultWeight: 35,
   }),
   MAIN_SUBJECT_MORNING: spec(MAIN_SUBJECT_MORNING, 'PRESET', '排在上午', 'COURSE', {
-    course: 'REQUIRED',
+    course: 'REQUIRED', allowCourseScope: true,
     amount: { field: 'beforePeriodNo', label: '上午截止节次', min: 2, max: 8, defaultValue: 4 }, defaultWeight: 55,
   }),
   TEACHER_NO_FIRST_PERIOD: spec(TEACHER_NO_FIRST_PERIOD, 'PRESET', '不排第一节', 'TEACHER', {
@@ -241,7 +251,7 @@ export interface RuleGroupDef {
 
 /** The requirement dropdown order: one group per sentence shape. */
 export const RULE_GROUPS: RuleGroupDef[] = [
-  { group: 'TIME', label: '时段型', types: [CLASS_UNAVAILABLE, TEACHER_UNAVAILABLE, COURSE_UNAVAILABLE] },
+  { group: 'TIME', label: '时段型', types: [CLASS_UNAVAILABLE, TEACHER_UNAVAILABLE, COURSE_UNAVAILABLE, COURSE_FIXED_SLOT] },
   {
     group: 'QUANTITY',
     label: '数量型',
@@ -277,6 +287,7 @@ export interface RuleInput {
   /** Null while the form has not picked a requirement yet. */
   type: RuleType | null
   classId?: number | null
+  gradeId?: number | null
   teacherId?: number | null
   courseId?: number | null
   /** Ticket 04: a group reference wins over the concrete object. */
@@ -289,6 +300,8 @@ export interface RuleInput {
   strength?: RuleStrength
   /** School-scope CLASS_UNAVAILABLE sentences: the classes left out. */
   exceptionClassIds?: number[]
+  /** Optional activity name printed on timetable grids & exports for CLASS_UNAVAILABLE. */
+  activityLabel?: string | null
 }
 
 /** One requirement sentence: one card line, one persisted group. */
@@ -298,6 +311,7 @@ export interface RuleSentence {
   groupKey: string | null
   type: RuleType
   classId: number | null
+  gradeId?: number | null
   teacherId: number | null
   courseId: number | null
   days: number[]
@@ -307,6 +321,8 @@ export interface RuleSentence {
   enabled: boolean
   entryIds: Record<string, number>
   exceptionClassIds: number[]
+  /** Optional activity name for CLASS_UNAVAILABLE; null when unset. */
+  activityLabel?: string | null
   /** Reserved for tickets 04/05/06: a sentence may reference a user group instead. */
   teacherGroupId: number | null
   courseGroupId: number | null
@@ -330,6 +346,7 @@ export interface RuleNames {
   teacher: (id: number) => string
   course: (id: number) => string
   klass: (id: number) => string
+  grade?: (id: number) => string
   /** Ticket 04/05: display names of the user groups. */
   teacherGroup?: (id: number) => string
   courseGroup?: (id: number) => string
@@ -472,7 +489,9 @@ type RuleShape = Pick<
   'classId' | 'teacherId' | 'courseId' | 'days' | 'periodNos' | 'amount'
 > & {
   type: RuleType | null
+  gradeId?: number | null
   exceptionClassIds?: number[]
+  activityLabel?: string | null
   /** Ticket 04: group references; optional so older callers need no change. */
   teacherGroupId?: number | null
   courseGroupId?: number | null
@@ -618,16 +637,28 @@ export function describeRule(
   const exceptions = parts.exceptionClassIds?.length
     ? `，除了 ${parts.exceptionClassIds.map((id) => names.klass(id)).join('、')}`
     : ''
+  const courseScope = spec.allowCourseScope
+    ? (parts.classId !== null && parts.classId !== undefined
+      ? `${names.klass(parts.classId)} `
+      : (parts.gradeId !== null && parts.gradeId !== undefined
+        ? `${names.grade?.(parts.gradeId) ?? `年级${parts.gradeId}`} `
+        : ''))
+    : ''
 
   switch (type) {
-    case CLASS_UNAVAILABLE:
-      return `${klass} ${time} 不上课${exceptions}`
+    case CLASS_UNAVAILABLE: {
+      const labelText = normalizeActivityLabel(parts.activityLabel)
+      const labelSuffix = labelText ? `（${labelText}）` : ''
+      return `${klass} ${time} 不上课${labelSuffix}${exceptions}`
+    }
     case TEACHER_UNAVAILABLE:
       return `${teacher} ${time} 不上课`
     case COURSE_UNAVAILABLE:
-      return `${course} 不排在 ${time}`
+      return `${courseScope}${course} 不排在 ${time}`
+    case COURSE_FIXED_SLOT:
+      return `${courseScope}${course} ${courseEach}固定排在 ${time}`
     case COURSE_MAX_PER_DAY:
-      return `${course} ${courseEach}每天最多 ${amount} 节`
+      return `${courseScope}${course} ${courseEach}每天最多 ${amount} 节`
     case TEACHER_MAX_PER_DAY:
       return `${teacher} ${teacherEach}每天最多 ${amount} 节`
     case CLASS_MAX_PER_DAY:
@@ -645,7 +676,7 @@ export function describeRule(
     case PE_LAST_PERIOD_AVOID:
       return `${course} ${courseEach}不在最后一节`
     case MAIN_SUBJECT_MORNING:
-      return `${course} ${courseEach}排在上午（前 ${amount} 节）`
+      return `${courseScope}${course} ${courseEach}排在上午（前 ${amount} 节）`
     case TEACHER_NO_FIRST_PERIOD:
       return `${teacher} 不排第一节`
     case TEACHER_DAY_OFF:
@@ -731,6 +762,12 @@ export function sentenceProblem(sentence: RuleShape, allClassIds?: number[]): st
       return '「除了」不能覆盖全部班级'
     }
   }
+  if (sentence.type === CLASS_UNAVAILABLE) {
+    const label = normalizeActivityLabel(sentence.activityLabel)
+    if (label && label.length > 30) {
+      return '活动名称不能超过 30 个字符'
+    }
+  }
   return ''
 }
 
@@ -791,11 +828,14 @@ function sentenceFromInput(input: RuleInput, groupKey: string | null): RuleSente
   // A time group only replaces a day × period grid, so fixed days off (which only
   // pick weekdays) never keep one.
   const timeGroupId = rule.periods === 'REQUIRED' ? toInteger(input.timeGroupId) : null
+  const scopedClassId = rule.allowCourseScope ? toInteger(input.classId) : null
+  const scopedGradeId = rule.allowCourseScope && scopedClassId === null ? toInteger(input.gradeId) : null
   return {
     key: groupKey ? `group:${groupKey}` : `new:${newGroupKey()}`,
     groupKey,
     type: input.type,
-    classId: rule.target === 'CLASS' ? toInteger(input.classId) : null,
+    classId: rule.target === 'CLASS' ? toInteger(input.classId) : scopedClassId,
+    gradeId: scopedGradeId,
     teacherId: rule.target === 'TEACHER' && teacherGroupId === null
       ? toInteger(input.teacherId) : null,
     courseId: rule.course !== 'ALL' && courseGroupId === null
@@ -811,6 +851,9 @@ function sentenceFromInput(input: RuleInput, groupKey: string | null): RuleSente
     exceptionClassIds: isSchoolUnavailable
       ? Array.from(new Set(input.exceptionClassIds ?? [])).sort((left, right) => left - right)
       : [],
+    ...(input.type === CLASS_UNAVAILABLE
+      ? { activityLabel: normalizeActivityLabel(input.activityLabel) }
+      : {}),
     teacherGroupId,
     courseGroupId,
     timeGroupId,
@@ -1080,6 +1123,7 @@ function sentenceEntries(sentence: RuleSentence, options: MergeOptions): SaveEnt
   const hard = spec.hardOnly || sentence.strength === 'HARD'
   if (spec.periods === 'REQUIRED') {
     if (sentence.timeGroupId !== null) {
+      const exceptionSentence = sentence.exceptionClassIds.length > 0
       // A time group replaces the day × period grid: one row carries the group id.
       return sentenceClasses(sentence, options.classIds).map((classId) => {
         const params = objectParams(sentence)
@@ -1087,8 +1131,11 @@ function sentenceEntries(sentence: RuleSentence, options: MergeOptions): SaveEnt
           params.classId = classId
         }
         params.timeGroupId = sentence.timeGroupId
+        const key = exceptionSentence && classId !== null
+          ? `${classId}:${SINGLE_ENTRY_KEY}`
+          : SINGLE_ENTRY_KEY
         return {
-          id: sentence.entryIds[SINGLE_ENTRY_KEY] ?? null,
+          id: sentence.entryIds[key] ?? sentence.entryIds[SINGLE_ENTRY_KEY] ?? null,
           params,
           enabled: sentence.enabled,
           hard,
@@ -1152,6 +1199,12 @@ function objectParams(sentence: RuleSentence): Record<string, unknown> {
   if (spec.target === 'CLASS' && sentence.classId !== null) {
     params.classId = sentence.classId
   }
+  if (spec.type === CLASS_UNAVAILABLE) {
+    const label = normalizeActivityLabel(sentence.activityLabel)
+    if (label !== null) {
+      params.activityLabel = label
+    }
+  }
   if (spec.target === 'TEACHER') {
     if (sentence.teacherGroupId !== null) {
       params.teacherGroupId = sentence.teacherGroupId
@@ -1164,6 +1217,13 @@ function objectParams(sentence: RuleSentence): Record<string, unknown> {
       params.courseGroupId = sentence.courseGroupId
     } else if (sentence.courseId !== null) {
       params.courseId = sentence.courseId
+    }
+    if (spec.allowCourseScope) {
+      if (sentence.classId !== null) {
+        params.classId = sentence.classId
+      } else if (sentence.gradeId !== null) {
+        params.gradeId = sentence.gradeId
+      }
     }
   }
   if (spec.amount && sentence.amount !== null) {
@@ -1241,14 +1301,29 @@ function slotSentence(
   const teacherGroups = new Set<number>()
   const courseGroups = new Set<number>()
   const timeGroups = new Set<number>()
+  const activityLabelStates = new Set<string>()
+  const scopedGrades = new Set<number | null>()
+  const scopedClasses = new Set<number | null>()
   for (const entry of group.entries) {
     const params = entry.params ?? {}
     if (!allowedKeys(params, spec)) {
       return null
     }
+    if (type === CLASS_UNAVAILABLE) {
+      activityLabelStates.add(normalizeActivityLabel(params.activityLabel) ?? '')
+    }
     const teacherGroupId = toInteger(params.teacherGroupId)
     const courseGroupId = toInteger(params.courseGroupId)
     const timeGroupId = toInteger(params.timeGroupId)
+    const gradeId = spec.allowCourseScope ? toInteger(params.gradeId) : null
+    const scopedClassId = spec.allowCourseScope ? toInteger(params.classId) : null
+    if (spec.allowCourseScope && gradeId !== null && scopedClassId !== null) {
+      return null
+    }
+    if (spec.allowCourseScope) {
+      scopedGrades.add(gradeId)
+      scopedClasses.add(scopedClassId)
+    }
     const object = objectValue(spec, params)
     // A concrete object and a group reference cannot live in the same row: the
     // server would reject it too, so the sentence is not representable.
@@ -1283,6 +1358,15 @@ function slotSentence(
   if (teacherGroups.size > 1 || courseGroups.size > 1 || timeGroups.size > 1) {
     return null
   }
+  if (type === CLASS_UNAVAILABLE && activityLabelStates.size > 1) {
+    return null
+  }
+  const activityLabel = type === CLASS_UNAVAILABLE
+    ? (Array.from(activityLabelStates)[0] || null)
+    : null
+  if (spec.allowCourseScope && (scopedGrades.size > 1 || scopedClasses.size > 1)) {
+    return null
+  }
   const sortedDays = normalizeDays(Array.from(days))
   const sortedPeriods = normalizePeriods(Array.from(periods))
   const timeGroupId = timeGroups.size === 1 ? Array.from(timeGroups)[0] : null
@@ -1290,7 +1374,7 @@ function slotSentence(
     return null
   }
   const exception = exceptionScope(
-    spec, objects, slotsByObject, sortedDays, sortedPeriods, options,
+    spec, objects, slotsByObject, sortedDays, sortedPeriods, options, timeGroupId !== null,
   )
   if (exception === 'INVALID') {
     return null
@@ -1310,8 +1394,11 @@ function slotSentence(
     if (objectRequired(spec) && object === null && !hasGroup) {
       return null
     }
-    classId = spec.target === 'CLASS' ? object : null
+    classId = spec.target === 'CLASS'
+      ? object
+      : (spec.allowCourseScope ? firstObject(scopedClasses) : null)
   }
+  const gradeId = spec.allowCourseScope ? firstObject(scopedGrades) : null
   // A multi-day sentence compiles to the full day × period grid; a group that
   // skips some combinations would be misread, so it stays unrepresented.
   if (timeGroupId === null && !coversGrid(slotsByObject, sortedDays, sortedPeriods)) {
@@ -1323,13 +1410,16 @@ function slotSentence(
     if (entry.id === null) {
       return
     }
+    const object = objectValue(spec, entry.params ?? {})
     if (timeGroupId !== null) {
-      entryIds[SINGLE_ENTRY_KEY] = entry.id
+      const key = exceptionSentence && object !== null
+        ? `${object}:${SINGLE_ENTRY_KEY}`
+        : SINGLE_ENTRY_KEY
+      entryIds[key] = entry.id
       return
     }
     const day = toInteger(entry.params?.dayOfWeek)
     const periodNo = toInteger(entry.params?.periodNo)
-    const object = objectValue(spec, entry.params ?? {})
     if (day === null || periodNo === null) {
       return
     }
@@ -1343,6 +1433,7 @@ function slotSentence(
     groupKey: group.groupKey,
     type,
     classId,
+    gradeId,
     teacherId: spec.target === 'TEACHER' && teacherGroupId === null
       ? firstObject(objects) : null,
     courseId: spec.target === 'COURSE' && courseGroupId === null
@@ -1354,6 +1445,7 @@ function slotSentence(
     enabled: group.entries.every((entry) => entry.enabled !== false) && config.enabled !== false,
     entryIds,
     exceptionClassIds,
+    ...(type === CLASS_UNAVAILABLE ? { activityLabel } : {}),
     teacherGroupId,
     courseGroupId,
     timeGroupId,
@@ -1432,6 +1524,7 @@ function dayOffSentence(
     groupKey: group.groupKey,
     type,
     classId: spec.target === 'CLASS' ? object : null,
+    gradeId: null,
     teacherId: spec.target === 'TEACHER' && teacherGroupId === null ? object : null,
     courseId: spec.target === 'COURSE' && courseGroupId === null ? object : null,
     days: normalizeDays(Array.from(days)),
@@ -1490,6 +1583,7 @@ function exceptionScope(
   days: number[],
   periods: number[],
   options: MergeOptions,
+  hasTimeGroup = false,
 ): number[] | null | 'INVALID' {
   const allClasses = options.classIds ?? []
   if (spec.type !== CLASS_UNAVAILABLE || spec.target !== 'CLASS' || allClasses.length === 0) {
@@ -1503,6 +1597,9 @@ function exceptionScope(
   const remaining = allClasses.filter((id) => !presented.includes(id))
   if (remaining.length === 0) {
     return null
+  }
+  if (hasTimeGroup) {
+    return remaining
   }
   const signatures = new Set(
     Array.from(slotsByObject.values())
@@ -1531,6 +1628,11 @@ function singleSentence(
   const teacherGroupId = toInteger(params.teacherGroupId)
   const courseGroupId = toInteger(params.courseGroupId)
   const timeGroupId = toInteger(params.timeGroupId)
+  const gradeId = spec.allowCourseScope ? toInteger(params.gradeId) : null
+  const scopedClassId = spec.allowCourseScope ? toInteger(params.classId) : null
+  if (spec.allowCourseScope && gradeId !== null && scopedClassId !== null) {
+    return null
+  }
   const object = objectValue(spec, params)
   if (object !== null && (teacherGroupId !== null || courseGroupId !== null)) {
     return null
@@ -1550,7 +1652,8 @@ function singleSentence(
     key: group.identity,
     groupKey: group.groupKey,
     type,
-    classId: spec.target === 'CLASS' ? object : null,
+    classId: spec.target === 'CLASS' ? object : scopedClassId,
+    gradeId,
     teacherId: spec.target === 'TEACHER' && teacherGroupId === null ? object : null,
     courseId: spec.target === 'COURSE' && courseGroupId === null ? object : null,
     days: [],
@@ -1581,6 +1684,10 @@ function allowedKeys(
   }
   if (spec.target === 'COURSE') {
     allowed.add('courseGroupId')
+    if (spec.allowCourseScope) {
+      allowed.add('gradeId')
+      allowed.add('classId')
+    }
   }
   if (spec.periods === 'REQUIRED') {
     allowed.add('timeGroupId')
@@ -1594,6 +1701,9 @@ function allowedKeys(
   if (spec.periods === 'REQUIRED') {
     allowed.add('dayOfWeek')
     allowed.add('periodNo')
+  }
+  if (spec.type === CLASS_UNAVAILABLE) {
+    allowed.add('activityLabel')
   }
   return Object.keys(params).every((key) => allowed.has(key))
 }
@@ -1654,6 +1764,7 @@ export function cardsFromState(
         groupKey: null,
         type: config.type,
         classId: null,
+        gradeId: null,
         teacherId: null,
         courseId: null,
         days: [],
@@ -1834,6 +1945,14 @@ export function entryBackedTypeCodes(types: ConstraintTypeDef[]): Set<string> {
 /** Catalogue codes as a set, for filtering rules the builder cannot show. */
 export function catalogueTypeCodes(types: ConstraintTypeDef[]): Set<string> {
   return new Set(types.map((type) => type.code))
+}
+
+function normalizeActivityLabel(value: unknown): string | null {
+  if (typeof value !== 'string') {
+    return null
+  }
+  const trimmed = value.trim()
+  return trimmed === '' ? null : trimmed
 }
 
 function toInteger(value: unknown): number | null {

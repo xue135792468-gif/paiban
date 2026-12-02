@@ -30,26 +30,32 @@ describe('课表工作台页签', () => {
 })
 
 describe('设置页签', () => {
-  it('超级管理员能看到设置、账号、账号审计与最近删除', () => {
+  it('超级管理员能看到设置、AI 配置、账号、账号审计与最近删除', () => {
     expect(settingsTabs(can(SUPER_ADMIN)).map((tab) => tab.to)).toEqual([
       '/settings/general',
+      '/settings/ai',
       '/settings/users',
       '/settings/account-audit',
       '/settings/recycle-bin',
     ])
   })
 
-  it('教务管理员没有账号页签，业务设置仍保留', () => {
+  it('教务管理员没有账号页签，业务设置与 AI 配置保留', () => {
     const tabs = settingsTabs(
       can(['settings:manage', 'foundation:manage', 'scheduling:run', 'substitution:approve']),
     )
-    expect(tabs.map((tab) => tab.to)).toEqual(['/settings/general', '/settings/recycle-bin'])
+    expect(tabs.map((tab) => tab.to)).toEqual([
+      '/settings/general',
+      '/settings/ai',
+      '/settings/recycle-bin',
+    ])
   })
 
   it('账号审计页签只看 audit:view:account，不看 user:manage', () => {
     const tabs = settingsTabs(can(['settings:manage', 'user:manage', 'foundation:manage']))
     expect(tabs.map((tab) => tab.to)).toEqual([
       '/settings/general',
+      '/settings/ai',
       '/settings/users',
       '/settings/recycle-bin',
     ])

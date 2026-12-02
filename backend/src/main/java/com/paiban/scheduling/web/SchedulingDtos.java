@@ -50,7 +50,11 @@ public final class SchedulingDtos {
                                  Integer dayOfWeek, Integer periodNo,
                                  String periodLabel, boolean locked) {}
 
-    public record BlockedSlotDto(Long classId, Long periodId, String reason) {}
+    public record BlockedSlotDto(Long classId, Long periodId, String reason, String activityLabel) {
+        public BlockedSlotDto(Long classId, Long periodId, String reason) {
+            this(classId, periodId, reason, null);
+        }
+    }
 
     public record DraftDetailDto(DraftDto draft, List<DraftLessonDto> lessons,
                                  List<PeriodDto> periods,

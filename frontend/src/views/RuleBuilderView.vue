@@ -42,6 +42,13 @@
         :types="aiTypes"
         :teachers="teachers"
         :courses="courses"
+        :classes="classes"
+        :grades="grades"
+        :periods="periods"
+        :teacher-groups="teacherGroups.groups.value"
+        :course-groups="courseGroups.groups.value"
+        :time-groups="timeGroups.groups.value"
+        :refresh-rule-groups="refreshRuleGroups"
         :can-read-all="canReadAll"
         :can-manage="canManage"
         :ai-notice="aiNotice"
@@ -68,6 +75,7 @@
         :key="formKey"
         :initial="editingCard"
         :teachers="teachers"
+        :grades="grades"
         :classes="classes"
         :courses="courses"
         :days="availableDays"
@@ -137,7 +145,6 @@ import { computed, onMounted, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { http } from '@/api/http'
 import { serverMessage } from '@/api/errors'
-import { activeOnly } from '@/utils/activeOptions'
 import EmptyStateGuide from '@/components/EmptyStateGuide.vue'
 import RuleFeedback from '@/components/rules/RuleFeedback.vue'
 import RuleForm from '@/components/rules/RuleForm.vue'
@@ -150,14 +157,14 @@ import RuleSaveBar from '@/components/rules/RuleSaveBar.vue'
 import RuleToolbar from '@/components/rules/RuleToolbar.vue'
 import RuleUnusablePanel from '@/components/rules/RuleUnusablePanel.vue'
 import { useUnsavedGuard } from '@/components/rules/useUnsavedGuard'
-import type { ConstraintConfigDto, ConstraintTypeDef, OptionItem } from '@/components/constraints/types'
+import type { RuleGroupType } from '@/api/ruleGroups'
+import type { ConstraintConfigDto } from '@/components/constraints/types'
 import {
   applyCardInputs,
   cardConfigs,
   cardsFromState,
   configsFromCards,
   duplicateCard,
-  entryBackedTypeCodes,
   isSwitchRule,
   toggleCard,
   type CardSentenceInput,
@@ -173,16 +180,10 @@ import { useRuleImpact } from '@/rules/useRuleImpact'
 import { useRuleAi } from '@/rules/useRuleAi'
 import { useRuleGroups } from '@/rules/useRuleGroups'
 import { useRuleCopy } from '@/rules/useRuleCopy'
+import { useRuleReferenceData } from '@/rules/useRuleReferenceData'
 import { useTimeGroups } from '@/rules/useTimeGroups'
 import { splitUnusableRules } from '@/rules/unusableRules'
 import { useAuthStore } from '@/stores/auth'
-
-interface Semester {
-  id: number
-  name: string
-  current: boolean
-  active?: boolean
-}
 
 interface ConstraintState {
   version: number
@@ -195,17 +196,28 @@ interface PeriodDto {
   startTime?: string | null
 }
 
-const semesters = ref<Semester[]>([])
-const semesterId = ref<number | null>(null)
-const teachers = ref<OptionItem[]>([])
-const classes = ref<OptionItem[]>([])
-const courses = ref<OptionItem[]>([])
+const {
+  semesters,
+  semesterId,
+  teachers,
+  grades,
+  classes,
+  courses,
+  catalogue,
+  entryBackedTypes,
+  aiAvailable,
+  loadSemesters,
+  loadTeachers,
+  loadCourses,
+  loadGrades,
+  loadClasses,
+  loadCatalogue,
+  loadAiAvailability,
+} = useRuleReferenceData()
 const periods = ref<PeriodOption[]>([])
 const configs = ref<ConstraintConfigDto[]>([])
-const catalogue = ref<ConstraintTypeDef[]>([])
 const baseVersion = ref(0)
 const cards = ref<RuleCard[]>([])
-const entryBackedTypes = ref<Set<string>>(new Set())
 const loadedSignature = ref(cardsSignature([]))
 /** Cards as they were saved, so a delete only refuses this card's own edits. */
 const loadedCards = ref<RuleCard[]>([])
@@ -218,7 +230,6 @@ const formKey = ref(0)
 const editingKey = ref<string | null>(null)
 const query = ref('')
 const showGroups = ref(false)
-const aiAvailable = ref(false)
 const teacherGroups = useRuleGroups('TEACHER')
 const courseGroups = useRuleGroups('COURSE')
 const timeGroups = useTimeGroups(semesterId)
@@ -262,11 +273,13 @@ const {
 const ruleNames = computed<RuleNames>(() => {
   const teacherNames = new Map(teachers.value.map((teacher) => [teacher.id, teacher.name]))
   const classNames = new Map(classes.value.map((item) => [item.id, item.name]))
+  const gradeNames = new Map(grades.value.map((item) => [item.id, item.name]))
   const courseNames = new Map(courses.value.map((item) => [item.id, item.name]))
   return {
     teacher: (id) => teacherNames.get(id) ?? `教师${id}`,
     course: (id) => courseNames.get(id) ?? `课程${id}`,
     klass: (id) => classNames.get(id) ?? `班级${id}`,
+    grade: (id) => gradeNames.get(id) ?? `年级${id}`,
     teacherGroup: (id) => teacherGroups.groupNames.value.get(id) ?? '教师组',
     courseGroup: (id) => courseGroups.groupNames.value.get(id) ?? '课程组',
     timeGroup: (id) => timeGroups.groupNames.value.get(id) ?? '时间组',
@@ -299,94 +312,10 @@ function configsOf(card: RuleCard) {
   })
 }
 
-async function loadSemesters() {
-  const [listRes, currentRes] = await Promise.all([
-    http.get<Semester[]>('/semesters'),
-    http.get<Semester>('/semesters/current', { validateStatus: (status) => status < 500 }),
-  ])
-  semesters.value = activeOnly(listRes.data ?? [])
-  if (currentRes.status === 200 && currentRes.data?.id) {
-    semesterId.value = currentRes.data.id
-    return
-  }
-  const currentInList = semesters.value.find((semester) => semester.current)
-  semesterId.value = currentInList?.id ?? semesters.value[0]?.id ?? null
-}
-
-async function loadTeachers() {
-  const { data } = await http.get<Array<OptionItem & { active?: boolean }>>('/teachers/options')
-  teachers.value = activeOnly(data ?? []).map((teacher) => ({ id: teacher.id, name: teacher.name }))
-}
-
-async function loadCourses() {
-  const { data } = await http.get<Array<{ id: number; name: string; active?: boolean }>>('/courses')
-  courses.value = activeOnly(data ?? []).map((course) => ({ id: course.id, name: course.name }))
-}
-
-async function loadClasses() {
-  if (semesterId.value === null) {
-    classes.value = []
-    return
-  }
-  const { data } = await http.get<Array<{ id: number; name: string; active?: boolean }>>('/classes', {
-    params: { semesterId: semesterId.value },
-  })
-  classes.value = activeOnly(data ?? []).map((item) => ({ id: item.id, name: item.name }))
-}
-
-async function loadCatalogue() {
-  const { data } = await http.get<ConstraintTypeDef[]>('/constraint-types')
-  const types = data ?? []
-  catalogue.value = types
-  entryBackedTypes.value = entryBackedTypeCodes(types)
-}
-
-async function loadState() {
-  // A reload starts from the stored configuration: an earlier run's decisions must
-  // not travel with the next save.
-  resetAi()
-  if (semesterId.value === null) {
-    configs.value = []
-    periods.value = []
-    cards.value = []
-    loadedCards.value = []
-    loadedSignature.value = cardsSignature([])
-    return
-  }
-  loading.value = true
-  try {
-    const [stateRes, periodRes] = await Promise.all([
-      http.get<ConstraintState>('/constraints/state', {
-        params: { semesterId: semesterId.value },
-      }),
-      http.get<PeriodDto[]>(`/semesters/${semesterId.value}/periods`),
-    ])
-    configs.value = stateRes.data?.configs ?? []
-    baseVersion.value = stateRes.data?.version ?? 0
-    periods.value = (periodRes.data ?? []).map((period) => ({
-      dayOfWeek: period.dayOfWeek,
-      periodNo: period.periodNo,
-      startTime: period.startTime ?? null,
-    }))
-    cards.value = cardsFromState(configs.value, { allClassIds: classIds.value })
-    // A snapshot copy: the page replaces single entries of `cards.value` in place, so
-    // keeping the same array reference would make every edit look "already saved".
-    loadedCards.value = [...cards.value]
-    loadedSignature.value = cardsSignature(cards.value)
-    errorMessage.value = null
-    conflict.value = null
-  } catch (e: any) {
-    errorMessage.value = serverMessage(e, '加载排课规则失败')
-    ElMessage.error(errorMessage.value)
-  } finally {
-    loading.value = false
-  }
-}
-
 async function onSemesterChange() {
   closeForm()
   hideImpact()
-  await Promise.all([loadClasses(), timeGroups.load()])
+  await Promise.all([loadClasses(), loadGrades(), timeGroups.load()])
   await loadState()
 }
 
@@ -414,6 +343,16 @@ async function onGroupsChanged(payload: { deletedRules: number }) {
   await timeGroups.load()
   if (payload.deletedRules > 0) {
     await loadState()
+  }
+}
+
+async function refreshRuleGroups(type: RuleGroupType) {
+  if (type === 'TEACHER') {
+    await teacherGroups.load()
+  } else if (type === 'COURSE') {
+    await courseGroups.load()
+  } else {
+    await timeGroups.load()
   }
 }
 
@@ -540,19 +479,51 @@ async function save() {
   }
 }
 
+async function loadState() {
+  // A reload starts from the stored configuration: an earlier run's decisions must
+  // not travel with the next save.
+  resetAi()
+  if (semesterId.value === null) {
+    configs.value = []
+    periods.value = []
+    cards.value = []
+    loadedCards.value = []
+    loadedSignature.value = cardsSignature([])
+    return
+  }
+  loading.value = true
+  try {
+    const [stateRes, periodRes] = await Promise.all([
+      http.get<ConstraintState>('/constraints/state', {
+        params: { semesterId: semesterId.value },
+      }),
+      http.get<PeriodDto[]>(`/semesters/${semesterId.value}/periods`),
+    ])
+    configs.value = stateRes.data?.configs ?? []
+    baseVersion.value = stateRes.data?.version ?? 0
+    periods.value = (periodRes.data ?? []).map((period) => ({
+      dayOfWeek: period.dayOfWeek,
+      periodNo: period.periodNo,
+      startTime: period.startTime ?? null,
+    }))
+    cards.value = cardsFromState(configs.value, { allClassIds: classIds.value })
+    // A snapshot copy: the page replaces single entries of `cards.value` in place, so
+    // keeping the same array reference would make every edit look "already saved".
+    loadedCards.value = [...cards.value]
+    loadedSignature.value = cardsSignature(cards.value)
+    errorMessage.value = null
+    conflict.value = null
+  } catch (e: any) {
+    errorMessage.value = serverMessage(e, '加载排课规则失败')
+    ElMessage.error(errorMessage.value)
+  } finally {
+    loading.value = false
+  }
+}
+
 async function reloadAfterConflict() {
   conflict.value = null
   await loadState()
-}
-
-async function loadAiAvailability() {
-  try {
-    const { data } = await http.get<{ available?: boolean }>('/constraint-proposals/availability')
-    aiAvailable.value = data?.available === true
-  } catch {
-    // Rules remain fully usable without the optional AI feature.
-    aiAvailable.value = false
-  }
 }
 
 onMounted(async () => {
@@ -569,7 +540,7 @@ onMounted(async () => {
     ])
     await timeGroups.load()
     if (semesterId.value !== null) {
-      await loadClasses()
+      await Promise.all([loadClasses(), loadGrades()])
       await loadState()
     }
   } catch (e: any) {

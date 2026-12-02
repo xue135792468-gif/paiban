@@ -1,0 +1,14 @@
+# metadata-only log digest; the raw log stays local and is never archived
+# no log text is stored here, only counts and hashes
+LOG_RAW=.runtime/verification/scheduling-pipeline-phase1-r2/verify.log
+LOG_BYTES=1746481
+LOG_SHA256=0c11ad21654b13a53f5ad48b50519472cefe9c7f7dec328031b1810f59a153ae
+LOG_LINES_TOTAL=10499
+LOG_EMPTY=0
+LOG_LINES_WITH_BUILD_FAILURE=0
+LOG_LINES_WITH_TESTS_RUN=180
+LOG_LINES_WITH_ERROR=26
+LOG_LINES_WITH_VERIFY_OK=1
+LOG_LINES_WITH_SKIPPED=181
+POSTGRES_CONTAINER_SIGNAL=skipped-no-docker
+LOG_EXCERPT=redacted-by-design

@@ -67,63 +67,69 @@ class ConstraintProposalParserTest {
     // ------------------------------------------------- catalogue, ticket 04
 
     /**
-     * The 25 natural-language types keep their catalogue entry; the manual-only
-     * weekly no-class type must not be offered to the model at all, because its
-     * per-class slot rows cannot be derived from one sentence.
+     * All 19 active constraint types are now offered in the natural-language
+     * catalogue, including CLASS_UNAVAILABLE (with fixed-activity labels) and
+     * COURSE_FIXED_SLOT.
      */
     @Test
-    void theCatalogueHidesTheManualOnlyTypeAndRetiredTypes() {
+    void theCatalogueListsAllActiveTypesIncludingClassUnavailableAndCourseFixedSlot() {
         String catalogue = prompt.system();
 
-        assertThat(catalogue).doesNotContain("CLASS_UNAVAILABLE");
-        assertThat(catalogue).contains("请手动设置每周不上课时段");
+        assertThat(catalogue).contains("CLASS_UNAVAILABLE");
+        assertThat(catalogue).contains("COURSE_FIXED_SLOT");
 
         List<String> listed = Arrays.stream(ConstraintType.values())
                 .filter(type -> catalogue.contains("- " + type.name() + "（"))
                 .map(Enum::name)
                 .toList();
-        assertThat(listed).containsExactlyInAnyOrderElementsOf(List.of(
-                "TEACHER_CONFLICT", "CLASS_CONFLICT",
-                "TEACHER_UNAVAILABLE", "COURSE_UNAVAILABLE", "SAME_COURSE_ONCE_PER_DAY",
-                "TEACHER_MAX_PER_DAY", "CLASS_MAX_PER_DAY", "COURSE_MAX_PER_DAY",
-                "CONSECUTIVE_LESSONS", "COURSE_SPREAD",
-                "MAIN_SUBJECT_MORNING", "TEACHER_PREFERRED_SLOT", "TEACHER_MAX_CONSECUTIVE",
-                "TEACHER_NO_FIRST_PERIOD", "TEACHER_DAY_OFF", "CLASS_GAP_MINIMIZED",
-                "PE_LAST_PERIOD_AVOID"));
+        assertThat(listed).containsExactlyInAnyOrderElementsOf(
+                ConstraintType.activeValues().stream().map(Enum::name).toList());
     }
 
-    /** Even a self-confident READY never turns the manual-only type into entries. */
+    /** Unknown/retired types stay UNSUPPORTED with OUT_OF_CAPABILITY even if model says READY. */
     @Test
-    void aManualOnlyTypeStaysUnsupportedEvenWhenTheModelSaysReady() {
+    void anUnknownTypeStaysUnsupportedEvenWhenTheModelSaysReady() {
         ConstraintProposalDto proposal = normalizeOne("""
-                {"type":"CLASS_UNAVAILABLE","status":"READY","className":"高一(1)班",
-                 "days":[1],"periods":[5]}""");
+                {"type":"COURSE_REQUIRED_ROOM_TYPE","status":"READY","courseName":"体育"}""");
 
         assertThat(proposal.status()).isEqualTo(ConstraintProposalNormalizer.UNSUPPORTED);
-        assertThat(proposal.reason()).contains("请手动设置每周不上课时段");
+        assertThat(proposal.diagnosticCategory()).isEqualTo("OUT_OF_CAPABILITY");
         assertThat(proposal.entries()).isEmpty();
     }
 
     /**
-     * A class-scoped sentence must not be recorded as a school-wide teacher/course
-     * ban: those types have no {@code classId} scope, so the only honest answer is
-     * UNSUPPORTED with empty entries.
+     * Teacher rules and low-frequency course rules have no classId scope, so a
+     * class-scoped request must never be widened to the whole school; high-frequency
+     * course rules (like COURSE_UNAVAILABLE) now support classId/gradeId narrowing.
      */
     @Test
-    void aClassScopedRequestIsNeverWidenedToTheWholeSchool() {
+    void aClassScopedTeacherRequestIsNeverWidenedWhileCourseRuleSupportsClassScope() {
         List<ConstraintProposalDto> proposals =
                 ConstraintProposalNormalizer.normalize(parser.parse("""
                         {"proposals":[
                           {"type":"TEACHER_UNAVAILABLE","status":"READY","className":"高一(1)班",
                            "days":[3],"periods":[5,6]},
-                          {"type":"COURSE_UNAVAILABLE","status":"READY","className":"高一(1)班",
-                           "days":[3],"periods":[5]}]}"""), context(), "nl-1");
+                          {"type":"COURSE_SPREAD","status":"READY","className":"高一(1)班"},
+                          {"type":"COURSE_UNAVAILABLE","status":"READY","courseName":"数学",
+                           "className":"高一(1)班","days":[3],"periods":[5]}]}"""), context(), "nl-1");
 
-        assertThat(proposals).hasSize(2).allSatisfy(proposal -> {
-            assertThat(proposal.status()).isEqualTo(ConstraintProposalNormalizer.UNSUPPORTED);
-            assertThat(proposal.reason()).contains("行政班");
-            assertThat(proposal.entries()).isEmpty();
-        });
+        assertThat(proposals).hasSize(3);
+        assertThat(proposals.get(0).status()).isEqualTo(ConstraintProposalNormalizer.UNSUPPORTED);
+        assertThat(proposals.get(0).diagnosticCategory()).isEqualTo("OUT_OF_CAPABILITY");
+        assertThat(proposals.get(0).reason()).contains("行政班");
+        assertThat(proposals.get(0).entries()).isEmpty();
+
+        assertThat(proposals.get(1).status()).isEqualTo(ConstraintProposalNormalizer.UNSUPPORTED);
+        assertThat(proposals.get(1).diagnosticCategory()).isEqualTo("OUT_OF_CAPABILITY");
+        assertThat(proposals.get(1).entries()).isEmpty();
+
+        assertThat(proposals.get(2).status()).isEqualTo(ConstraintProposalNormalizer.READY);
+        assertThat(proposals.get(2).entries()).hasSize(1);
+        assertThat(proposals.get(2).entries().get(0).params())
+                .containsEntry("courseId", 21L)
+                .containsEntry("classId", 31L)
+                .containsEntry("dayOfWeek", 3)
+                .containsEntry("periodNo", 5);
     }
 
     /** The threshold that really does own a classId scope keeps working. */

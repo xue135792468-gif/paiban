@@ -4,6 +4,7 @@
     :class="`status-${proposal.status.toLowerCase()}`"
     data-testid="constraint-proposal"
     :data-status="proposal.status"
+    :data-proposal-id="proposal.proposalId"
   >
     <header class="proposal-head">
       <el-checkbox
@@ -12,12 +13,29 @@
         data-testid="constraint-proposal-select"
         @update:model-value="(value: string | number | boolean) => emit('select', Boolean(value))"
       />
-      <el-tag size="small" :type="statusType" data-testid="constraint-proposal-status">
+      <el-tag
+        :key="proposal.status"
+        size="small"
+        :type="statusType"
+        disable-transitions
+        data-testid="constraint-proposal-status"
+      >
         {{ statusLabel }}
+      </el-tag>
+      <el-tag
+        v-if="diagnosticMeta"
+        :key="diagnosticMeta.key"
+        size="small"
+        effect="plain"
+        :type="diagnosticMeta.tagType"
+        disable-transitions
+        data-testid="constraint-proposal-diagnostic-category"
+      >
+        {{ diagnosticMeta.label }}
       </el-tag>
       <span class="proposal-type">{{ proposal.typeName }}</span>
       <el-select
-        v-if="editable"
+        v-if="editable && !hardOnly && proposal.status !== 'UNSUPPORTED'"
         :model-value="proposal.strength"
         size="small"
         class="strength-select"
@@ -28,16 +46,36 @@
         <el-option value="HARD" label="必须" />
         <el-option value="SOFT" label="尽量" />
       </el-select>
-      <el-tag v-else size="small" effect="plain" data-testid="constraint-proposal-strength">
+      <el-tag v-else size="small" effect="plain" disable-transitions data-testid="constraint-proposal-strength">
         {{ strengthLabel }}
       </el-tag>
       <span class="proposal-source">“{{ proposal.sourceText }}”</span>
     </header>
 
     <p class="proposal-explanation">{{ proposal.explanation }}</p>
-    <p v-if="proposal.status !== 'READY' && proposal.reason" class="proposal-reason" data-testid="constraint-proposal-reason">
-      {{ proposal.reason }}
-    </p>
+
+    <div
+      v-if="proposal.equivalenceNote"
+      class="equiv-banner"
+      data-testid="constraint-proposal-equivalence"
+    >
+      <strong>等价编译与透明展开：</strong>{{ proposal.equivalenceNote }}
+    </div>
+
+    <ProposalDiagnosticActions
+      :proposal="proposal"
+      :types="types"
+      :teachers="teachers ?? []"
+      :courses="courses ?? []"
+      :classes="classes ?? []"
+      :grades="grades ?? []"
+      :periods="periods ?? []"
+      :teacher-groups="teacherGroups ?? []"
+      :course-groups="courseGroups ?? []"
+      :editable="editable"
+      :create-group="handleCreateGroup"
+      @resolve="(overrides) => emit('resolve', overrides)"
+    />
 
     <div v-if="proposal.candidates.length > 0" class="proposal-candidates" data-testid="constraint-proposal-candidates">
       <div v-for="candidate in proposal.candidates" :key="candidate.field" class="candidate-row">
@@ -79,22 +117,45 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { ElCheckbox, ElOption, ElSelect, ElTag } from 'element-plus'
+import type { RuleGroup } from '@/api/ruleGroups'
+import type { PeriodOption } from '@/rules/compiler'
 import { formatEntrySummary } from './entrySummary'
-import type { ConstraintProposal, ProposalEntry } from './useConstraintAi'
-import type { ParamDef, TypeDraft } from './types'
+import ProposalDiagnosticActions from './ProposalDiagnosticActions.vue'
+import { diagnosticMetaOf } from './proposalDiagnostics'
+import type {
+  ConstraintProposal,
+  CreateRuleGroupOutcome,
+  CreateRuleGroupPayload,
+  ProposalEntry,
+  ResolveOverrides,
+} from './useConstraintAi'
+import type { OptionItem, ParamDef, TypeDraft } from './types'
 
 const props = defineProps<{
   proposal: ConstraintProposal
   types: TypeDraft[]
+  teachers?: OptionItem[]
+  courses?: OptionItem[]
+  classes?: OptionItem[]
+  grades?: OptionItem[]
+  periods?: PeriodOption[]
+  teacherGroups?: RuleGroup[]
+  courseGroups?: RuleGroup[]
   teacherNames: Map<number, string>
   courseNames: Map<number, string>
+  classNames?: Map<number, string>
+  gradeNames?: Map<number, string>
+  teacherGroupNames?: Map<number, string>
+  courseGroupNames?: Map<number, string>
+  timeGroupNames?: Map<number, string>
+  createGroup?: (payload: CreateRuleGroupPayload) => Promise<CreateRuleGroupOutcome>
   selected: boolean
   editable: boolean
 }>()
 
 const emit = defineEmits<{
   select: [value: boolean]
-  resolve: [overrides: Record<string, unknown>]
+  resolve: [overrides: ResolveOverrides]
 }>()
 
 const statusLabel = computed(() => {
@@ -106,7 +167,7 @@ const statusLabel = computed(() => {
     case 'UNSUPPORTED':
       return '暂不支持'
     default:
-      return '非法'
+      return '矛盾/非法'
   }
 })
 
@@ -123,6 +184,11 @@ const statusType = computed(() => {
   }
 })
 
+const diagnosticMeta = computed(() => diagnosticMetaOf(props.proposal.diagnosticCategory))
+
+const typeDef = computed(() => props.types.find((row) => row.code === props.proposal.type))
+const hardOnly = computed(() => typeDef.value?.hardOnly === true)
+
 const strengthLabel = computed(() => {
   if (props.proposal.strength === 'HARD') {
     return '必须'
@@ -133,13 +199,16 @@ const strengthLabel = computed(() => {
   return `继承类型默认（${props.proposal.effectiveHard ? '必须' : '尽量'}）`
 })
 
-const params = computed<ParamDef[]>(
-  () => props.types.find((row) => row.code === props.proposal.type)?.params ?? [],
-)
+const params = computed<ParamDef[]>(() => typeDef.value?.params ?? [])
 
 const ctx = computed(() => ({
   teacherNames: props.teacherNames,
   courseNames: props.courseNames,
+  classNames: props.classNames,
+  gradeNames: props.gradeNames,
+  teacherGroupNames: props.teacherGroupNames,
+  courseGroupNames: props.courseGroupNames,
+  timeGroupNames: props.timeGroupNames,
 }))
 
 function describe(entry: ProposalEntry): string {
@@ -147,6 +216,13 @@ function describe(entry: ProposalEntry): string {
     return '全局开关要求（没有对象参数）'
   }
   return formatEntrySummary(params.value, entry.params, ctx.value)
+}
+
+async function handleCreateGroup(payload: CreateRuleGroupPayload): Promise<CreateRuleGroupOutcome> {
+  if (!props.createGroup) {
+    return { ok: false, error: '当前页面未绑定创建分组处理器' }
+  }
+  return props.createGroup(payload)
 }
 </script>
 
@@ -156,6 +232,11 @@ function describe(entry: ProposalEntry): string {
   border-radius: 8px;
   background: #fbfcfe;
   border: 1px solid #eef1f6;
+}
+
+.proposal-card.status-ready {
+  border-color: #c2e7b0;
+  background: #f4fbf0;
 }
 
 .proposal-card.status-needs_input {
@@ -191,11 +272,15 @@ function describe(entry: ProposalEntry): string {
   line-height: 1.6;
 }
 
-.proposal-reason {
-  margin: 6px 0 0;
+.equiv-banner {
+  margin-top: 8px;
+  padding: 7px 10px;
+  border-radius: 6px;
+  background: #eff6ff;
+  border: 1px solid #bfdbfe;
   font-size: 12px;
-  color: var(--el-color-warning-dark-2, #b88230);
-  line-height: 1.6;
+  color: #1e40af;
+  line-height: 1.5;
 }
 
 .proposal-candidates {

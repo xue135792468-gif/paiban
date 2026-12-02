@@ -47,7 +47,8 @@ public class SettingsController {
             SettingsService.PUBLIC_BASE_URL,
             SettingsService.AI_SUBSTITUTE_RECOMMENDATION,
             SettingsService.AI_NATURAL_LANGUAGE_CONSTRAINTS,
-            SettingsService.AI_IMPORT_CONFIDENCE_THRESHOLD);
+            SettingsService.AI_IMPORT_CONFIDENCE_THRESHOLD,
+            SettingsService.UI_PIPELINE_LAYOUT);
 
     private final SettingsService settings;
     private final UserService users;
@@ -76,7 +77,9 @@ public class SettingsController {
      */
     @GetMapping("/public")
     public Map<String, String> publicSettings() {
-        return Map.of("schoolName", settings.schoolName());
+        return Map.of(
+                "schoolName", settings.schoolName(),
+                "pipelineLayout", settings.uiPipelineLayout());
     }
 
     @PutMapping
@@ -210,6 +213,10 @@ public class SettingsController {
             } catch (NumberFormatException ex) {
                 throw ApiException.badRequest("低置信度阈值必须是数字");
             }
+        }
+        if (SettingsService.UI_PIPELINE_LAYOUT.equals(key)
+                && (value == null || !List.of("flowchart", "stepper").contains(value))) {
+            throw ApiException.badRequest("排课流程展示样式只能是 flowchart 或 stepper");
         }
     }
 }

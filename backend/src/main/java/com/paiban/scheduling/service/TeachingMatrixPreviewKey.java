@@ -6,6 +6,7 @@ import com.paiban.scheduling.service.TeachingMatrixPlanner.Plan;
 import com.paiban.scheduling.service.TeachingMatrixPlanner.RowPlan;
 import com.paiban.scheduling.web.TeachingMatrixDtos.Options;
 import com.paiban.scheduling.web.TeachingMatrixDtos.Report;
+import com.paiban.scheduling.web.TeachingMatrixDtos.TeacherResolution;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.HexFormat;
@@ -15,8 +16,18 @@ import java.util.TreeMap;
 
 final class TeachingMatrixPreviewKey {
 
-    private record Snapshot(Long semesterId, Long gradeId, Map<String, Integer> overrides, boolean saveAsDefaults,
-                            Report report, List<Long> teacherIds, List<Long> courseIds, List<RowState> rows) {}
+    private record Snapshot(
+            Long semesterId,
+            Long gradeId,
+            Map<String, Integer> overrides,
+            boolean saveAsDefaults,
+            Map<String, TeacherResolution> resolutions,
+            Report report,
+            List<TeacherState> teachers,
+            List<Long> courseIds,
+            List<RowState> rows) {}
+
+    private record TeacherState(Long id, boolean placeholder) {}
 
     private record RowState(Long classId, Long teachingClassId, Integer studentCount, Long previousHeadTeacherId,
                             Long headTeacherId, List<AssignmentState> assignments) {}
@@ -28,10 +39,16 @@ final class TeachingMatrixPreviewKey {
     static String of(ObjectMapper json, Long semesterId, Long gradeId, Options options, Plan plan) {
         // The report contains the proposed values. IDs and current row values also distinguish
         // plans whose visible labels and action types stay the same after a concurrent edit.
-        var snapshot = new Snapshot(semesterId, gradeId,
+        var snapshot = new Snapshot(
+                semesterId,
+                gradeId,
                 options == null ? Map.of() : new TreeMap<>(options.weeklyHours()),
-                options != null && options.saveAsDefaults(), plan.report(),
-                plan.teachers().stream().map(teacher -> teacher.existing() == null ? null : teacher.existing().getId()).toList(),
+                options != null && options.saveAsDefaults(),
+                options == null ? Map.of() : new TreeMap<>(options.teacherResolutions()),
+                plan.report(),
+                plan.teachers().stream()
+                        .map(t -> new TeacherState(t.existing() == null ? null : t.existing().getId(), t.placeholder()))
+                        .toList(),
                 plan.courses().stream().map(course -> course.existing() == null ? null : course.existing().getId()).toList(),
                 plan.rows().stream().map(TeachingMatrixPreviewKey::rowState).toList());
         try {

@@ -88,7 +88,7 @@ public class PlanSnapshotFactory {
         adminClasses.findBySemesterIdOrderByGradeIdAscNameAsc(semesterId)
                 .forEach(adminClass -> classMap.put(adminClass.getId(), new ClassView(
                         adminClass.getId(), adminClass.getName(), adminClass.getStudentCount(),
-                        adminClass.getHeadTeacherId())));
+                        adminClass.getHeadTeacherId(), adminClass.getGradeId())));
 
         List<BaselineLesson> baseline = entries.findBySemesterId(semesterId).stream()
                 .map(entry -> new BaselineLesson(

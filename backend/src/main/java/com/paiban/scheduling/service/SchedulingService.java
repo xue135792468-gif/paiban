@@ -592,7 +592,10 @@ public class SchedulingService {
                 String reason = blockedSlotReason(
                         settings, classId, period.dayOfWeek(), period.periodNo());
                 if (reason != null) {
-                    blockedSlots.add(new BlockedSlotDto(classId, period.id(), reason));
+                    String activityLabel = FixedActivityResolver.activityLabelForClassSlot(
+                            settings, classId, period.dayOfWeek(), period.periodNo());
+                    blockedSlots.add(new BlockedSlotDto(
+                            classId, period.id(), reason, activityLabel));
                 }
             }
         }

@@ -7,3 +7,14 @@ export function blockedPeriodsForClass(
   return Object.fromEntries(slots.filter((slot) => slot.classId === classId)
     .map((slot) => [slot.periodId, slot.reason]))
 }
+
+/** Optional activity labels for unavailable slots of one class (periodId -> activityLabel). */
+export function blockedActivitiesForClass(
+  slots: BlockedClassSlot[], classId: number | null,
+): Record<number, string> {
+  return Object.fromEntries(
+    slots
+      .filter((slot) => slot.classId === classId && Boolean(slot.activityLabel?.trim()))
+      .map((slot) => [slot.periodId, slot.activityLabel!.trim()]),
+  )
+}

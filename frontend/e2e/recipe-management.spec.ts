@@ -107,8 +107,10 @@ test.describe('导入配方管理', () => {
     await page.getByTestId('save-recipe-button').click()
     await expect(page.getByTestId('recipe-saved')).toContainText(recipeName())
 
-    // 配方页：查看抽屉自动跑样例测试，结果稳定可见。
-    await page.goto('/data/recipes')
+    // 配方页：从数据导入页「管理导入配方」按钮进入，查看抽屉自动跑样例测试，结果稳定可见。
+    await page.goto('/data/import')
+    await page.getByTestId('manage-recipes-button').click()
+    await expect(page).toHaveURL(/\/data\/recipes/)
     const row = page.getByRole('row', { name: new RegExp(recipeName()) })
     await expect(row).toBeVisible()
     await expect(row).toContainText('v1')
