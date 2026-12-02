@@ -62,6 +62,19 @@ class FakeDingTalkE2EControllerTest extends ApiIntegrationTest {
     }
 
     @Test
+    void clearUsersRemovesStaffWithoutTouchingTheRootDepartment() {
+        String admin = adminToken();
+        seedUser(admin, Map.of("userId", "dd-e2e-clear", "name", "待清空老师"));
+
+        as(admin).when().post("/api/e2e/dingtalk/clear-users").then()
+                .statusCode(200)
+                .body("status", equalTo("ok"));
+
+        assertThat(fakeDingTalk.listUsers(1L, 0, 100).users()).isEmpty();
+        assertThat(fakeDingTalk.listSubDepartments(1L)).isEmpty();
+    }
+
+    @Test
     void usersEndpointAddsToTheRootDepartmentByDefaultAndToExplicitDepartments() {
         String admin = adminToken();
 

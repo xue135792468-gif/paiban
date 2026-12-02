@@ -47,6 +47,17 @@ public class FakeDingTalkE2EController {
         return OK;
     }
 
+    /**
+     * Clears the staff directory (keeping the root department) so a journey can run
+     * against exactly its own seeded users instead of the shared default 张三/李四.
+     */
+    @PostMapping("/clear-users")
+    @PreAuthorize("hasAuthority('" + Permissions.INTEGRATION_MANAGE + "')")
+    public Map<String, String> clearUsers() {
+        fakeDingTalk.clearDirectory();
+        return OK;
+    }
+
     /** Adds one employee to the fake staff directory; the root department is the default. */
     @PostMapping("/users")
     @PreAuthorize("hasAuthority('" + Permissions.INTEGRATION_MANAGE + "')")

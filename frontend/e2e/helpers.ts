@@ -416,6 +416,26 @@ export async function pickOption(
 }
 
 /**
+ * Picks one option whose visible label contains {@code text}. Use this when the
+ * label may carry a suffix such as 「（当前）」 (semester selectors) and an exact
+ * match would miss the already-selected option.
+ */
+export async function pickOptionContaining(
+  scope: Locator,
+  testId: string,
+  text: string,
+): Promise<void> {
+  const page = scope.page()
+  const select = scope.getByTestId(testId)
+  await select.click()
+  const dropdown = page.locator('.el-select-dropdown:visible').last()
+  const option = dropdown.locator('.el-select-dropdown__item').filter({ hasText: text }).first()
+  await expect(option).toBeVisible()
+  await option.evaluate((element) => (element as HTMLElement).click())
+  await expect(dropdown).toBeHidden()
+}
+
+/**
  * Picks the first item in an Element Plus select. Its teleported popper keeps the
  * closing dropdown visible during the transition, so wait for it to hide before
  * reading the dropdown opened by the next select.

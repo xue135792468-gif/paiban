@@ -11,6 +11,7 @@
           placeholder="请选择学期"
           :disabled="semesters.length === 0"
           style="width: 200px"
+          data-testid="classes-semester-select"
           @change="onSemesterChange"
         >
           <el-option

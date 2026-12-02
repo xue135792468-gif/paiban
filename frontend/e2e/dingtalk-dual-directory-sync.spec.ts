@@ -5,6 +5,8 @@ import {
   apiLogin,
   createAccount,
   newContext,
+  pickOption,
+  pickOptionContaining,
   trackBrowserErrors,
   uiLogin,
 } from './helpers'
@@ -33,7 +35,6 @@ test('钉钉双通讯录：内部预演匹配依据、工作通知探针与家�
   const classOneName = `E2E一年级1班${suffix}`
   const classTwoName = `E2E一年级2班${suffix}`
   const homeroomTeacherName = `家校班主任${suffix}`
-  let originalCurrentSemesterId: number | null = null
   let targetSemesterId = -1
   let targetSemesterName = ''
 
@@ -41,6 +42,9 @@ test('钉钉双通讯录：内部预演匹配依据、工作通知探针与家�
 
   // ---------- 准备：fake 目录 + 本地教师 ----------
   await apiCall(api, token, 'post', '/e2e/dingtalk/reset')
+  // 共享库后续的 dingtalk-sync.spec 仍需要默认张三/李四处于「可新增」状态，
+  // 本用例清空默认用户、只播种自己的用户，finally 的 reset 会恢复默认目录。
+  await apiCall(api, token, 'post', '/e2e/dingtalk/clear-users')
   await apiCall(api, token, 'put', '/integrations/dingtalk/config', {
     enabled: true,
     appKey: 'e2e-app-key',
@@ -187,12 +191,8 @@ test('钉钉双通讯录：内部预演匹配依据、工作通知探针与家�
     ).toBeVisible()
 
     // ---------- 家校通讯录：专用目标学期 ----------
-    // 总是新建专用学期：全量套件里的 current 可能已被其他 spec 造出年级/班级，
-    // 复用会让首页「1 年级 · 2 班」断言被污染。记录原 current 供 finally 恢复。
-    const currentSemester = await apiCall(api, token, 'get', '/semesters/current')
-    if (currentSemester?.id) {
-      originalCurrentSemesterId = currentSemester.id
-    }
+    // 只新建专用学期，不改全局 current：全量套件并行时其他 spec 会切换 current，
+    // 本用例在班级页/家校弹窗/总控台都显式选择目标学期，避免互相污染。
     const createdTargetSemester = await apiCall(api, token, 'post', '/semesters', {
       name: `E2E双通讯录学期${suffix}`,
       startDate: '2025-09-01',
@@ -200,7 +200,6 @@ test('钉钉双通讯录：内部预演匹配依据、工作通知探针与家�
     })
     targetSemesterId = createdTargetSemester.id
     targetSemesterName = createdTargetSemester.name
-    await apiCall(api, token, 'post', `/semesters/${targetSemesterId}/set-current`)
 
     await apiCall(api, token, 'post', '/e2e/dingtalk/home-school', {
       departments: [
@@ -255,6 +254,17 @@ test('钉钉双通讯录：内部预演匹配依据、工作通知探针与家�
     const dialog = page.getByTestId('home-school-dialog')
     await expect(dialog).toBeVisible()
     const semesterSelect = dialog.getByTestId('home-school-semester')
+    if (!((await dialog.textContent()) ?? '').includes(targetSemesterName)) {
+      const [switchResponse] = await Promise.all([
+        page.waitForResponse(
+          (response) =>
+            response.request().method() === 'POST' &&
+            response.url().includes('/api/integrations/dingtalk/home-school/sync/preview'),
+        ),
+        pickOption(dialog, 'home-school-semester', targetSemesterName),
+      ])
+      expect(switchResponse.status()).toBe(200)
+    }
     await expect(semesterSelect).toContainText(targetSemesterName)
 
     const homeSchoolRows = dialog.locator('.home-school-preview .el-table__body tr')
@@ -290,6 +300,14 @@ test('钉钉双通讯录：内部预演匹配依据、工作通知探针与家�
     await page.getByRole('link', { name: '行政班', exact: true }).click()
     await expect(page).toHaveURL(/\/data\/classes/)
 
+    // 共享库的 current 可能被其他 spec 切走；在页内显式选回目标学期。
+    // 目标学期若已被自动设为 current，选项文案会带「（当前）」后缀，因此用包含匹配。
+    await pickOptionContaining(
+      page.locator('body'),
+      'classes-semester-select',
+      targetSemesterName,
+    )
+
     const classRows = page.locator('.el-card .el-table__body tr')
     const classOne = classRows.filter({ hasText: classOneName })
     await expect(classOne).toHaveCount(1)
@@ -304,6 +322,14 @@ test('钉钉双通讯录：内部预演匹配依据、工作通知探针与家�
     // ---------- 首页排课流程总控台：组织与教师节点反映同步结果 ----------
     await page.getByTestId('layout-menu').getByRole('menuitem', { name: '排课流程', exact: true }).click()
     await expect(page).toHaveURL(/\/$/)
+
+    // 总控台会记住上次选中的学期；显式切回目标学期（含「（当前）」后缀也匹配）。
+    await pickOptionContaining(
+      page.locator('body'),
+      'pipeline-semester-select',
+      targetSemesterName,
+    )
+
     const orgNode = page.getByTestId('pipeline-subnode-org-teachers')
     await expect(orgNode).toBeVisible()
     await expect(orgNode).toContainText('1 年级')
@@ -327,11 +353,6 @@ test('钉钉双通讯录：内部预演匹配依据、工作通知探针与家�
       () => undefined,
     )
     await apiCall(api, token, 'post', '/e2e/dingtalk/reset').catch(() => undefined)
-    if (originalCurrentSemesterId != null) {
-      await apiCall(api, token, 'post', `/semesters/${originalCurrentSemesterId}/set-current`).catch(
-        () => undefined,
-      )
-    }
     await api.dispose()
   }
 })
