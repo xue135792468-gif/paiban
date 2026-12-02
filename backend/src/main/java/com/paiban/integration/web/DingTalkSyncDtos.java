@@ -6,6 +6,7 @@ import com.paiban.integration.org.DingTalkSyncPlan.FieldChange;
 import com.paiban.integration.org.DingTalkSyncPlan.Item;
 import com.paiban.integration.org.DingTalkDeactivationPlanner;
 import com.paiban.integration.org.DingTalkSyncPreview;
+import com.paiban.integration.org.DingTalkTeacherMatcher.MatchBasis;
 import com.paiban.integration.domain.DingDepartment;
 import com.paiban.integration.domain.DingUser;
 import java.util.ArrayList;
@@ -44,7 +45,7 @@ public final class DingTalkSyncDtos {
 
     public record SummaryDto(long create, long merge, long suspected, long skip) {}
 
-    public record DepartmentGroupDto(String department, List<SyncItemDto> items) {}
+    public record DepartmentGroupDto(Long departmentId, String department, List<SyncItemDto> items) {}
 
     public record SyncItemDto(
             String userId,
@@ -52,6 +53,8 @@ public final class DingTalkSyncDtos {
             String employeeNo,
             String phone,
             List<String> departments,
+            List<Long> departmentIds,
+            List<DepartmentRefDto> departmentRefs,
             boolean active,
             String category,
             String reason,
@@ -59,7 +62,12 @@ public final class DingTalkSyncDtos {
             String matchedTeacherName,
             List<FieldChangeDto> fills,
             List<FieldChangeDto> conflicts,
-            List<CandidateDto> candidates) {}
+            List<CandidateDto> candidates,
+            String matchBasis,
+            String matchBasisLabel) {}
+
+    /** Department identity as a pair; keeps same-named siblings distinguishable. */
+    public record DepartmentRefDto(Long id, String name) {}
 
     public record FieldChangeDto(String field, String label, String localValue, String remoteValue) {}
 
@@ -71,6 +79,7 @@ public final class DingTalkSyncDtos {
      */
     public record ConfirmRequest(
             List<String> excludedDepartments,
+            List<Long> excludedDepartmentIds,
             List<String> excludedUserIds,
             List<SuspectedDecisionDto> suspectedDecisions,
             List<DeactivationSelectionDto> deactivationSelections) {
@@ -78,7 +87,15 @@ public final class DingTalkSyncDtos {
                 List<String> excludedDepartments,
                 List<String> excludedUserIds,
                 List<SuspectedDecisionDto> suspectedDecisions) {
-            this(excludedDepartments, excludedUserIds, suspectedDecisions, List.of());
+            this(excludedDepartments, List.of(), excludedUserIds, suspectedDecisions, List.of());
+        }
+
+        public ConfirmRequest(
+                List<String> excludedDepartments,
+                List<String> excludedUserIds,
+                List<SuspectedDecisionDto> suspectedDecisions,
+                List<DeactivationSelectionDto> deactivationSelections) {
+            this(excludedDepartments, List.of(), excludedUserIds, suspectedDecisions, deactivationSelections);
         }
     }
 
@@ -89,12 +106,15 @@ public final class DingTalkSyncDtos {
 
     public static SyncPreviewDto from(DingTalkSyncPreview preview) {
         DingTalkSyncPlan plan = preview.plan();
-        Map<String, List<SyncItemDto>> grouped = new LinkedHashMap<>();
+        Map<GroupKey, List<SyncItemDto>> grouped = new LinkedHashMap<>();
         for (Item item : plan.items()) {
-            grouped.computeIfAbsent(groupName(item.user()), ignored -> new ArrayList<>()).add(item(item));
+            DingUser user = item.user();
+            GroupKey key = new GroupKey(user.primaryDepartmentId(), groupName(user));
+            grouped.computeIfAbsent(key, ignored -> new ArrayList<>()).add(item(item));
         }
         List<DepartmentGroupDto> departments = grouped.entrySet().stream()
-                .map(entry -> new DepartmentGroupDto(entry.getKey(), entry.getValue()))
+                .map(entry -> new DepartmentGroupDto(
+                        entry.getKey().departmentId(), entry.getKey().department(), entry.getValue()))
                 .toList();
         return new SyncPreviewDto(
                 preview.success(),
@@ -141,6 +161,13 @@ public final class DingTalkSyncDtos {
                 user.jobNumber(),
                 user.mobile(),
                 user.departmentNames(),
+                user.departmentRefs().stream()
+                        .map(DingUser.DepartmentRef::id)
+                        .filter(java.util.Objects::nonNull)
+                        .toList(),
+                user.departmentRefs().stream()
+                        .map(ref -> new DepartmentRefDto(ref.id(), ref.name()))
+                        .toList(),
                 user.active(),
                 item.category().name(),
                 item.reason(),
@@ -151,8 +178,24 @@ public final class DingTalkSyncDtos {
                 item.candidates().stream()
                         .map(candidate -> new CandidateDto(
                                 candidate.id(), candidate.name(), candidate.employeeNo(), candidate.phone()))
-                        .toList());
+                        .toList(),
+                item.matchBasis() == null ? null : item.matchBasis().name(),
+                matchBasisLabel(item.matchBasis()));
     }
+
+    private static String matchBasisLabel(MatchBasis basis) {
+        if (basis == null) {
+            return null;
+        }
+        return switch (basis) {
+            case DINGTALK_USER_ID -> "匹配钉钉 UserID";
+            case EMPLOYEE_NO -> "匹配工号";
+            case PHONE -> "匹配手机号";
+        };
+    }
+
+    /** Same id means the same department even when two siblings share a display name. */
+    private record GroupKey(Long departmentId, String department) {}
 
     private static FieldChangeDto change(FieldChange change) {
         return new FieldChangeDto(

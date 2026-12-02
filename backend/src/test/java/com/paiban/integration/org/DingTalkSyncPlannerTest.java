@@ -232,6 +232,88 @@ class DingTalkSyncPlannerTest {
                 .isInstanceOf(ApiException.class);
     }
 
+    // ---------- 票 01：匹配依据随预演条目透出 ----------
+
+    @Test
+    void exposesTheDingtalkUserIdBasisOnThePlannedItem() {
+        Teacher existing = teacher(1, "王老师");
+        existing.setDingtalkUserId("dd-1");
+        when(teachers.findByDingtalkUserId("dd-1")).thenReturn(Optional.of(existing));
+
+        Item item = planner.plan(directory(user("dd-1", "王老师", "13800000001", "EMP1")), none()).items().get(0);
+
+        assertThat(item.matchBasis()).isEqualTo(DingTalkTeacherMatcher.MatchBasis.DINGTALK_USER_ID);
+    }
+
+    @Test
+    void exposesTheEmployeeNumberBasisWhenOnlyTheJobNumberMatches() {
+        Teacher existing = teacher(2, "王老师");
+        when(teachers.findByEmployeeNo("EMP1")).thenReturn(Optional.of(existing));
+
+        Item item = planner.plan(directory(user("dd-1", "王老师", "13800000001", "EMP1")), none()).items().get(0);
+
+        assertThat(item.matchBasis()).isEqualTo(DingTalkTeacherMatcher.MatchBasis.EMPLOYEE_NO);
+    }
+
+    @Test
+    void exposesThePhoneBasisWhenOnlyThePhoneMatches() {
+        Teacher existing = teacher(3, "王老师");
+        when(teachers.findByPhone("13800000001")).thenReturn(Optional.of(existing));
+
+        Item item = planner.plan(directory(user("dd-1", "王老师", "13800000001", "EMP1")), none()).items().get(0);
+
+        assertThat(item.matchBasis()).isEqualTo(DingTalkTeacherMatcher.MatchBasis.PHONE);
+    }
+
+    @Test
+    void aConfirmedSameNameMergeHasNoKeyBasis() {
+        Teacher existing = teacher(7, "王老师");
+        when(teachers.findByName("王老师")).thenReturn(List.of(existing));
+        DingTalkSyncDecisions decisions = new DingTalkSyncDecisions(
+                Set.of(), Set.of(), Map.of("dd-1", new DingTalkSyncDecisions.SuspectedDecision(Action.MERGE, 7L)));
+
+        Item item = planner.plan(directory(user("dd-1", "王老师", "13800000001", "EMP1")), decisions).items().get(0);
+
+        assertThat(item.category()).isEqualTo(Category.MERGE);
+        assertThat(item.matchBasis()).isNull();
+    }
+
+    // ---------- 票 01：部门 ID 排除 ----------
+
+    @Test
+    void excludesAUserOnlyWhenEveryDepartmentIdIsExcluded() {
+        DingUser canteenOnly = new DingUser(
+                "dd-1", "厨师甲", null, null, null, true,
+                List.of("食堂"), List.of(new DingUser.DepartmentRef(10L, "食堂")));
+        DingUser shared = new DingUser(
+                "dd-2", "双部门老师", null, null, null, true,
+                List.of("食堂", "全校教职工"),
+                List.of(new DingUser.DepartmentRef(10L, "食堂"), new DingUser.DepartmentRef(11L, "全校教职工")));
+
+        DingTalkSyncPlan plan = planner.plan(
+                directory(canteenOnly, shared),
+                new DingTalkSyncDecisions(Set.of(), Set.of(10L), Set.of(), Map.of()));
+
+        assertThat(plan.items()).extracting(Item::category).containsExactly(Category.SKIP, Category.CREATE);
+        assertThat(plan.items().get(0).reason()).isEqualTo("已排除");
+    }
+
+    @Test
+    void sameNamedSubDepartmentsAreExcludedIndependentlyByTheirIds() {
+        DingUser first = new DingUser(
+                "dd-1", "甲老师", null, null, null, true,
+                List.of("高一年级"), List.of(new DingUser.DepartmentRef(21L, "高一年级")));
+        DingUser second = new DingUser(
+                "dd-2", "乙老师", null, null, null, true,
+                List.of("高一年级"), List.of(new DingUser.DepartmentRef(22L, "高一年级")));
+
+        DingTalkSyncPlan plan = planner.plan(
+                directory(first, second),
+                new DingTalkSyncDecisions(Set.of(), Set.of(21L), Set.of(), Map.of()));
+
+        assertThat(plan.items()).extracting(Item::category).containsExactly(Category.SKIP, Category.CREATE);
+    }
+
     @Test
     void skipsAUserWithoutAName() {
         DingUser nameless = new DingUser("dd-1", " ", null, null, null);

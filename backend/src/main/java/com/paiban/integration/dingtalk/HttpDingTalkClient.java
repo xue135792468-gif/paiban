@@ -143,6 +143,32 @@ public class HttpDingTalkClient implements DingTalkClient {
     }
 
     @Override
+    public DingDepartment getDepartment(long departmentId) {
+        try {
+            Map<?, ?> response = restClient.post()
+                    .uri(OAPI + "/topapi/v2/department/get?access_token=" + accessToken())
+                    .body(Map.of("dept_id", departmentId))
+                    .retrieve()
+                    .body(Map.class);
+            if (response == null || !(response.get("errcode") instanceof Number code)
+                    || code.doubleValue() != 0
+                    || !(response.get("result") instanceof Map<?, ?> result)
+                    || !(result.get("dept_id") instanceof Number id)
+                    || !(result.get("name") instanceof String name)
+                    || !StringUtils.hasText(name)) {
+                return new DingDepartment(departmentId, "根部门", null);
+            }
+            Object parent = result.get("parent_id");
+            return new DingDepartment(
+                    id.longValue(), name, parent instanceof Number parentId ? parentId.longValue() : null);
+        } catch (RuntimeException ex) {
+            // Never forward the request URL (it carries access_token) or a vendor body.
+            log.warn("读取钉钉部门详情失败，使用默认名称 dept_id={}", departmentId);
+            return new DingDepartment(departmentId, "根部门", null);
+        }
+    }
+
+    @Override
     public DingUserPage listUsers(long departmentId, long cursor, int size) {
         Map<?, ?> response = restClient.post()
                 .uri(OAPI + "/topapi/v2/user/list?access_token=" + accessToken())

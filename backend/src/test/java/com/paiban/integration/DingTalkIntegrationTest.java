@@ -330,6 +330,12 @@ class DingTalkIntegrationTest extends ApiIntegrationTest {
         assertThat(number(summary.get("skip"))).isEqualTo(1);
         assertThat(previewItems(preview)).extracting(item -> item.get("category"))
                 .containsExactlyInAnyOrder("CREATE", "MERGE", "SUSPECTED", "SKIP");
+        Map<String, Object> mergeItem = previewItems(preview).stream()
+                .filter(item -> "MERGE".equals(item.get("category")))
+                .findFirst()
+                .orElseThrow();
+        assertThat(mergeItem.get("matchBasis")).isEqualTo("EMPLOYEE_NO");
+        assertThat(mergeItem.get("matchBasisLabel")).isEqualTo("匹配工号");
 
         // Strictly read-only: no teacher row and no audit row.
         assertThat(teachers(token)).hasSize(3);
@@ -429,6 +435,38 @@ class DingTalkIntegrationTest extends ApiIntegrationTest {
                 .body("created", equalTo(1));
 
         assertThat(teacherNames(token)).containsExactly("双部门老师");
+    }
+
+    @Test
+    void departmentIdsKeepSameNamedSubDepartmentsApartInPreviewAndConfirm() {
+        String token = adminToken();
+        configure(token, true);
+        fakeDingTalk.clearDirectory()
+                .addDepartment(2, "高一年级", 1)
+                .addDepartment(3, "高一年级", 1);
+        fakeDingTalk.addUser(2, new DingUser("dd-201", "甲老师", null, null, "EMP201"));
+        fakeDingTalk.addUser(3, new DingUser("dd-301", "乙老师", null, null, "EMP301"));
+
+        Map<String, Object> preview = preview(token, Map.of("excludedDepartmentIds", List.of(2)));
+
+        @SuppressWarnings("unchecked")
+        List<Map<String, Object>> groups = (List<Map<String, Object>>) preview.get("departments");
+        assertThat(groups).hasSize(2);
+        assertThat(groups).extracting(group -> number(group.get("departmentId")))
+                .containsExactly(2, 3);
+        assertThat(groups).extracting(group -> group.get("department"))
+                .containsOnly("高一年级");
+        @SuppressWarnings("unchecked")
+        List<Map<String, Object>> firstGroupItems = (List<Map<String, Object>>) groups.get(0).get("items");
+        assertThat(firstGroupItems).singleElement()
+                .satisfies(item -> assertThat(item.get("category")).isEqualTo("SKIP"));
+
+        as(token).body(Map.of("excludedDepartmentIds", List.of(2)))
+                .when().post("/api/integrations/dingtalk/sync/confirm")
+                .then().statusCode(200)
+                .body("created", equalTo(1));
+
+        assertThat(teacherNames(token)).containsExactly("乙老师");
     }
 
     @Test

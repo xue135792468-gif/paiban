@@ -61,6 +61,47 @@ class DingTalkDirectoryLoaderTest {
     }
 
     @Test
+    void recordsDepartmentIdsAlongsideNamesAndDeduplicatesRefsById() {
+        client.clearDirectory();
+        client.addDepartment(2, "全校教职工", 1).addDepartment(3, "高一年级", 2);
+        client.addUser(2, new DingUser("u-1", "王老师", "13800000001", null, "EMP101"));
+        client.addUser(3, new DingUser("u-1", "王老师", "13800000001", null, "EMP101"));
+        // Same department id reached twice must not duplicate its ref.
+        client.addUser(2, new DingUser("u-1", "王老师", "13800000001", null, "EMP101"));
+
+        DingUser user = loader.load().users().get(0);
+
+        assertThat(user.departmentNames()).containsExactly("全校教职工", "高一年级");
+        assertThat(user.departmentRefs()).containsExactly(
+                new DingUser.DepartmentRef(2L, "全校教职工"),
+                new DingUser.DepartmentRef(3L, "高一年级"));
+    }
+
+    @Test
+    void usesTheRealRootDepartmentNameWhenTheClientCanReadIt() {
+        client.clearDirectory();
+        client.addDepartment(1, "实验中学", 0L).addDepartment(2, "全校教职工", 1);
+        client.addUser(1, new DingUser("u-root", "校长", null, null, "EMP100"));
+        client.addUser(2, new DingUser("u-1", "王老师", null, null, "EMP101"));
+
+        DingTalkDirectory directory = loader.load();
+
+        assertThat(directory.users()).extracting(DingUser::userId).containsExactly("u-root", "u-1");
+        assertThat(directory.users().get(0).departmentRefs())
+                .containsExactly(new DingUser.DepartmentRef(1L, "实验中学"));
+    }
+
+    @Test
+    void fallsBackToTheGenericRootNameWhenTheClientHasNoDepartmentDetails() {
+        client.clearDirectory();
+        client.addUser(1, new DingUser("u-root", "校长", null, null, "EMP100"));
+
+        DingUser user = loader.load().users().get(0);
+
+        assertThat(user.departmentRefs()).containsExactly(new DingUser.DepartmentRef(1L, "根部门"));
+    }
+
+    @Test
     void skipsNegativeDepartmentIdsWithoutCallingTheApi() {
         client.clearDirectory();
         client.addDepartment(2, "全校教职工", 1).addDepartment(-7, "家校通讯录", 1);
