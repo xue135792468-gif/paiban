@@ -26,8 +26,8 @@ The DingTalk integration card at **设置 → 钉钉集成** previews and confir
 
 Preconditions:
 
-- The isolated instance passes `doctor` (exit code `0`) and runs with the `e2e` profile, whose `paiban.integration.dingtalk.fake=true` registers `FakeDingTalkClient` and the seed controller.
-- Test-seed endpoints exist only in fake mode and require `integration:manage`: `POST /api/e2e/dingtalk/reset` restores the two-teacher baseline; `POST /api/e2e/dingtalk/users` accepts `{departmentId?, userId, name, mobile?, jobNumber?}` (root department `1` by default); `POST /api/e2e/dingtalk/home-school` accepts `{departments:[{deptId,name,deptType,parentDeptId?}], rosters:[{classDeptId,studentCount,headTeacherUserIds}]}` and replaces only the home-school tree, keeping the staff directory.
+- The isolated instance passes `doctor` (exit code `0`) and runs with the `e2e` profile, whose `paiban.integration.dingtalk.fake=true` registers `FakeDingTalkClient`; `application-e2e.yml` additionally sets `paiban.integration.dingtalk.e2e-seed=true`, which registers the seed controller.
+- Test-seed endpoints exist only in the `e2e` profile (fake + e2e-seed) and require `integration:manage`: `POST /api/e2e/dingtalk/reset` restores the two-teacher baseline; `POST /api/e2e/dingtalk/users` accepts `{departmentId?, userId, name, mobile?, jobNumber?}` (root department `1` by default); `POST /api/e2e/dingtalk/home-school` accepts `{departments:[{deptId,name,deptType,parentDeptId?}], rosters:[{classDeptId,studentCount,headTeacherUserIds}]}` and replaces only the home-school tree, keeping the staff directory.
 - The spec seeds unique-suffix local teachers and fake users, always creates a dedicated unique-suffix semester and sets it current, and restores the original current semester in `finally` (when none existed the new semester stays current). Do not reuse its suffixes or rely on leftover fake directory state.
 - Run the journey with `node .agents/skills/verify-paiban/scripts/control-paiban.mjs spec e2e/dingtalk-dual-directory-sync.spec.ts`.
 
@@ -39,7 +39,7 @@ Preconditions:
 
 ## Gotchas
 
-- The seed controller is annotated `@ConditionalOnProperty(... fake=true)`, so it is absent from production; never describe this fake-backed journey as a live DingTalk tenant test.
+- The seed controller is annotated `@ConditionalOnProperty(fake=true, e2e-seed=true)`, so it is absent from production and from ordinary `test`-profile contexts; never describe this fake-backed journey as a live DingTalk tenant test.
 - The shared Playwright database can contain 将停用 candidates from earlier specs. Always read `deactivations` from the preview response and uncheck every checkbox; otherwise confirming opens the extra warning dialog.
 - `dingtalk-merge-all` only affects suspected rows with exactly one local candidate. Multi-candidate rows intentionally stay 本次跳过, and the server also rejects a MERGE decision whose `teacherId` is not one of that user's same-name candidates.
 - The spec always creates its own target semester, so other specs' grades or classes cannot pollute the `1 年级 · 2 班` pipeline summary. It restores the original current semester in `finally`; when there was no current semester the new one remains current because it cannot be unset.

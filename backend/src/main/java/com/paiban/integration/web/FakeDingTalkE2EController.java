@@ -17,14 +17,18 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
- * E2E 种子端点：只在 {@code paiban.integration.dingtalk.fake=true} 时注册。
+ * E2E 种子端点：只在 {@code fake=true} 且 {@code e2e-seed=true} 时注册，后者仅由
+ * {@code application-e2e.yml} 打开。
  *
  * <p>Playwright 用它在确定性假钉钉目录里注入教职工与家校通讯录，再走真实前端流程。
- * 生产 profile 的 fake=false 让整个 bean 不存在，不会留下测试后门。
+ * 生产 profile 的 fake=false 让整个 bean 不存在；单元/集成测试只开 fake=true 时也不会
+ * 注册，避免 Mockito 替换 {@code DingTalkClient} 后这里按具体类型注入失败。
  */
 @RestController
 @RequestMapping("/api/e2e/dingtalk")
-@ConditionalOnProperty(name = "paiban.integration.dingtalk.fake", havingValue = "true")
+@ConditionalOnProperty(
+        name = {"paiban.integration.dingtalk.fake", "paiban.integration.dingtalk.e2e-seed"},
+        havingValue = "true")
 public class FakeDingTalkE2EController {
 
     private static final Map<String, String> OK = Map.of("status", "ok");

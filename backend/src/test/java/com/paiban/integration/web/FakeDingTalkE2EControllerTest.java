@@ -28,7 +28,10 @@ import org.springframework.test.context.TestPropertySource;
  */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 @ActiveProfiles("test")
-@TestPropertySource(properties = "paiban.integration.dingtalk.fake=true")
+@TestPropertySource(properties = {
+    "paiban.integration.dingtalk.fake=true",
+    "paiban.integration.dingtalk.e2e-seed=true"
+})
 class FakeDingTalkE2EControllerTest extends ApiIntegrationTest {
 
     @Autowired
@@ -128,15 +131,25 @@ class FakeDingTalkE2EControllerTest extends ApiIntegrationTest {
     }
 
     @Test
-    void controllerIsNotRegisteredWhenFakeModeIsOff() {
+    void controllerIsNotRegisteredUnlessFakeModeAndE2eSeedAreBothOn() {
         new ApplicationContextRunner()
                 .withPropertyValues("paiban.integration.dingtalk.fake=false")
                 .withBean(FakeDingTalkClient.class)
                 .withUserConfiguration(FakeDingTalkE2EController.class)
                 .run(context -> assertThat(context).doesNotHaveBean(FakeDingTalkE2EController.class));
 
+        // fake=true 但未开 e2e-seed（普通 test profile）时也不能注册：
+        // 该 profile 可能用 Mockito 替换 DingTalkClient，按具体类型注入会失败。
         new ApplicationContextRunner()
                 .withPropertyValues("paiban.integration.dingtalk.fake=true")
+                .withBean(FakeDingTalkClient.class)
+                .withUserConfiguration(FakeDingTalkE2EController.class)
+                .run(context -> assertThat(context).doesNotHaveBean(FakeDingTalkE2EController.class));
+
+        new ApplicationContextRunner()
+                .withPropertyValues(
+                        "paiban.integration.dingtalk.fake=true",
+                        "paiban.integration.dingtalk.e2e-seed=true")
                 .withBean(FakeDingTalkClient.class)
                 .withUserConfiguration(FakeDingTalkE2EController.class)
                 .run(context -> assertThat(context).hasSingleBean(FakeDingTalkE2EController.class));
