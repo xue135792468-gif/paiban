@@ -4,7 +4,7 @@
 
 **Blocked by:** None (can start immediately)
 
-**Status:** in-progress
+**Status:** done
 
 参考：[正式规格](../spec.md)、[ADR-0041](../../../docs/adr/0041-dingtalk-dual-directory-sync-and-preview-polish.md)、[ADR-0024](../../../docs/adr/0024-dingtalk-sync-preview-and-merge.md)
 
@@ -18,8 +18,8 @@
 
 ## Acceptance criteria
 
-- [ ] `DingTalkTeacherMatcher` 返回命中的具体 `MatchBasis`（`DINGTALK_USER_ID` / `EMPLOYEE_NO` / `PHONE`）；`SyncItemDto` 透出 `matchBasis` 与中文标签（`匹配钉钉 UserID` / `匹配工号` / `匹配手机号`），且 `DingTalkSyncPreview.vue` 在「补齐」行明确展示该依据。
-- [ ] 预演页「全部合并同名教师」按钮仅在存在唯一候选的疑似同名条目（`category === 'SUSPECTED' && candidates.length === 1`）时显示，点击后仅批量设置唯一候选条目为 `MERGE`，存在 2 个及以上同名候选的条目保持 `SKIP` 并明确提示需逐条人工选择。
-- [ ] `DepartmentGroupDto` 携带 `departmentId`，`ConfirmRequest` 与 `DingTalkSyncDecisions` 支持 `excludedDepartmentIds`（按部门 ID 排除，同时向后兼容 `excludedDepartments` 名称排除）；同名子部门在预演中按独立部门分组互不合并；根部门名称优先采用接口返回名称（默认回退「根部门」）。
-- [ ] 新增 `POST /api/integrations/dingtalk/test-notification`（受 `Permissions.INTEGRATION_MANAGE` 保护）：校验集成已启用、`AgentId` 非空且当前登录管理员关联教师已绑定 `dingtalkUserId`（不满足返回 400 明确指引），调用 `DingTalkClient.sendWorkNotification` 发送测试工作通知，不写入业务表；设置页提供「发送测试通知」按钮并展示反馈。
-- [ ] 改动后所有 SFC 均不超过 600 行，遵循 `CODING_STANDARDS.md`（使用 `StringUtils.hasText`，不输出敏感 Token），后端测试与 Vitest 单元测试全部通过。
+- [x] `DingTalkTeacherMatcher` 返回命中的具体 `MatchBasis`（`DINGTALK_USER_ID` / `EMPLOYEE_NO` / `PHONE`）；`SyncItemDto` 透出 `matchBasis` 与中文标签（`匹配钉钉 UserID` / `匹配工号` / `匹配手机号`），且 `DingTalkSyncPreview.vue` 在「补齐」行明确展示该依据。
+- [x] 预演页「全部合并同名教师」按钮仅在存在唯一候选的疑似同名条目（`category === 'SUSPECTED' && candidates.length === 1`）时显示，点击后仅批量设置唯一候选条目为 `MERGE`，存在 2 个及以上同名候选的条目保持 `SKIP` 并明确提示需逐条人工选择。
+- [x] `DepartmentGroupDto` 携带 `departmentId`，`ConfirmRequest` 与 `DingTalkSyncDecisions` 支持 `excludedDepartmentIds`（按部门 ID 排除，同时向后兼容 `excludedDepartments` 名称排除）；同名子部门在预演中按独立部门分组互不合并；根部门名称优先采用接口返回名称（默认回退「根部门」）。
+- [x] 新增 `POST /api/integrations/dingtalk/test-notification`（受 `Permissions.INTEGRATION_MANAGE` 保护）：校验集成已启用、`AgentId` 非空且当前登录管理员关联教师已绑定 `dingtalkUserId`（不满足返回 400 明确指引），调用 `DingTalkClient.sendWorkNotification` 发送测试工作通知，不写入业务表；设置页提供「发送测试通知」按钮并展示反馈。
+- [x] 改动后所有 SFC 均不超过 600 行，遵循 `CODING_STANDARDS.md`（使用 `StringUtils.hasText`，不输出敏感 Token），后端测试与 Vitest 单元测试全部通过。

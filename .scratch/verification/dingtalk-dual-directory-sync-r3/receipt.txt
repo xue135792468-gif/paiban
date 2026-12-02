@@ -1,0 +1,38 @@
+# Verification run receipt (schema 1).
+# The archived bytes are authoritative; see receipt-SHA256SUMS.txt.
+# A recorded non-zero command exit or source drift is preserved history,
+# not a damaged receipt. Integrity here is not a claim that the gate passed.
+RECEIPT_SCHEMA=1
+RECEIPT_TOOL=scripts/verification_receipts.py
+RUN_ID=dingtalk-dual-directory-sync-r3
+MODE=full
+MODE_FLAG=--full
+COMMAND=bash scripts/verify.sh --full
+ROOT=.
+START_UTC=2026-12-02T17:42:01Z
+END_UTC=2026-12-02T18:23:34Z
+HEAD_BEFORE=ca66f7fec016654d4913f547c8e661bce18b5c51
+HEAD_AFTER=ca66f7fec016654d4913f547c8e661bce18b5c51
+HEAD_IDENTICAL=1
+SOURCE_SCOPE=backend frontend scripts .githooks
+SOURCE_FILES=1212
+SOURCE_BEFORE=source-before.txt
+SOURCE_AFTER=source-after.txt
+SOURCE_BEFORE_SHA256=cc23cef29d70243ee58567a25f854bcbf35ca539f767a1c923eb7897e3d2e2e8
+SOURCE_AFTER_SHA256=2be5e82242410c14912e2232a493e91758e75f2840a3e43be867eaae57ba70c3
+SOURCE_IDENTICAL=1
+SOURCE_DRIFT_FILES=0
+SOURCE_DRIFT_SAMPLE=
+SOURCE_DRIFT_MISSING=0
+SOURCE_DRIFT_UNTRACKED=0
+COMMAND_EXIT_CODE=0
+TOOL_EXIT_CODE=0
+LOG_RAW=.runtime/verification/dingtalk-dual-directory-sync-r3/verify.log
+LOG_BYTES=1633826
+LOG_SHA256=a8f0ee822c5a69f527111c9976d074f3fd437bc19a5fccde246d12aa250fe5bc
+LOG_LINES_TOTAL=9705
+LOG_SUMMARY=log-summary.txt
+LOG_SUMMARY_KIND=metadata-only
+ARCHIVE_FILES=5
+CHECKSUM_TABLE=receipt-SHA256SUMS.txt
+NOTES=raw verify.log stays local and is never archived; the archive keeps a metadata-only log digest plus source snapshots; skipped steps (for example real PostgreSQL) are only what scripts/verify.sh printed
