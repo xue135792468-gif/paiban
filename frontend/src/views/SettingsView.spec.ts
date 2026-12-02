@@ -240,6 +240,7 @@ describe('SettingsView: 钉钉同步超时', () => {
       '/integrations/dingtalk/sync/confirm',
       {
         excludedDepartments: [],
+        excludedDepartmentIds: [],
         excludedUserIds: [],
         suspectedDecisions: [],
         deactivationSelections: [],
@@ -372,6 +373,37 @@ describe('SettingsView: 钉钉测试连接边界', () => {
       syncStrategy: 'dingtalk',
     })
     expect(httpMock.put.mock.calls[0][1]).not.toHaveProperty('appSecret')
+    wrapper.unmount()
+  })
+})
+
+describe('SettingsView: 钉钉工作通知探针', () => {
+  it('点击发送测试通知调用接口并展示返回消息', async () => {
+    httpMock.post.mockResolvedValue({
+      data: { success: true, message: '测试工作通知已发送至「张三」的钉钉' },
+    })
+    const wrapper = await mountView()
+
+    await wrapper.get('[data-testid="dingtalk-test-notification"]').trigger('click')
+    await flushPromises()
+
+    expect(httpMock.post).toHaveBeenCalledWith('/integrations/dingtalk/test-notification')
+    wrapper.unmount()
+  })
+
+  it('钉钉未启用时测试通知按钮禁用', async () => {
+    httpMock.get.mockImplementation((url: string) => {
+      if (url === '/integrations/dingtalk/config')
+        return Promise.resolve({ data: { ...dingtalkConfig, enabled: false } })
+      if (url === '/integrations/dingtalk/logs') return Promise.resolve({ data: [] })
+      if (url === '/settings') return Promise.resolve({ data: {} })
+      return Promise.resolve({ data: [] })
+    })
+    const wrapper = await mountView()
+
+    expect(
+      wrapper.get('[data-testid="dingtalk-test-notification"]').attributes('disabled'),
+    ).toBeDefined()
     wrapper.unmount()
   })
 })

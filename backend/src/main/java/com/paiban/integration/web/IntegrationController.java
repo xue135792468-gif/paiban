@@ -14,6 +14,7 @@ import com.paiban.integration.org.DingTalkOrgDataProvider;
 import com.paiban.integration.org.DingTalkSyncDecisions;
 import com.paiban.integration.org.OrgSyncResult;
 import com.paiban.integration.service.DingTalkConnectionProbeService;
+import com.paiban.integration.service.DingTalkWorkNotificationProbeService;
 import com.paiban.integration.web.DingTalkSyncDtos.ConfirmRequest;
 import com.paiban.integration.web.DingTalkSyncDtos.SyncPreviewDto;
 import com.paiban.integration.web.DingTalkSyncDtos.SuspectedDecisionDto;
@@ -22,6 +23,7 @@ import com.paiban.integration.web.IntegrationDtos.DingTalkEventRequest;
 import com.paiban.integration.web.IntegrationDtos.DingTalkLoginRequest;
 import com.paiban.integration.web.IntegrationDtos.DingTalkTestConnectionRequest;
 import com.paiban.integration.web.IntegrationDtos.DingTalkTestConnectionResponse;
+import com.paiban.integration.web.IntegrationDtos.DingTalkTestNotificationResponse;
 import com.paiban.integration.service.DingtalkConfigLifecycleService;
 import com.paiban.integration.web.IntegrationDtos.UpdateDingTalkConfigRequest;
 import jakarta.validation.Valid;
@@ -50,6 +52,7 @@ public class IntegrationController {
     private final FoundationService foundation;
     private final DingtalkConfigLifecycleService dingtalkLifecycle;
     private final DingTalkConnectionProbeService probeService;
+    private final DingTalkWorkNotificationProbeService notificationProbeService;
 
     public IntegrationController(
             SettingsService settings,
@@ -58,7 +61,8 @@ public class IntegrationController {
             AuthService authService,
             FoundationService foundation,
             DingtalkConfigLifecycleService dingtalkLifecycle,
-            DingTalkConnectionProbeService probeService) {
+            DingTalkConnectionProbeService probeService,
+            DingTalkWorkNotificationProbeService notificationProbeService) {
         this.settings = settings;
         this.authProvider = authProvider;
         this.orgProvider = orgProvider;
@@ -66,6 +70,7 @@ public class IntegrationController {
         this.foundation = foundation;
         this.dingtalkLifecycle = dingtalkLifecycle;
         this.probeService = probeService;
+        this.notificationProbeService = notificationProbeService;
     }
 
     /**
@@ -141,6 +146,14 @@ public class IntegrationController {
         return new DingTalkTestConnectionResponse(code.success(), code.name(), code.message());
     }
 
+    /** Sends one real work notification to the signed-in admin's own DingTalk account. */
+    @PostMapping("/integrations/dingtalk/test-notification")
+    @PreAuthorize("hasAuthority('" + Permissions.INTEGRATION_MANAGE + "')")
+    public DingTalkTestNotificationResponse testNotification() {
+        var result = notificationProbeService.test();
+        return new DingTalkTestNotificationResponse(result.success(), result.message());
+    }
+
     @PostMapping("/integrations/dingtalk/sync")
     @PreAuthorize("hasAuthority('" + Permissions.INTEGRATION_MANAGE + "')")
     public OrgSyncResult sync() {
@@ -195,7 +208,11 @@ public class IntegrationController {
             }
         }
         return DingTalkSyncDecisions.of(
-                request.excludedDepartments(), request.excludedUserIds(), suspected, deactivations);
+                request.excludedDepartments(),
+                request.excludedDepartmentIds(),
+                request.excludedUserIds(),
+                suspected,
+                deactivations);
     }
 
     @GetMapping("/integrations/dingtalk/logs")

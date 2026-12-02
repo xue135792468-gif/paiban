@@ -130,6 +130,18 @@ public class FakeDingTalkClient implements DingTalkClient {
     }
 
     @Override
+    public synchronized DingDepartment getDepartment(long departmentId) {
+        DingDepartment department = departments.get(departmentId);
+        if (department == null) {
+            return new DingDepartment(departmentId, "根部门", null);
+        }
+        return new DingDepartment(
+                department.id(),
+                department.name() == null ? "根部门" : department.name(),
+                department.parentId());
+    }
+
+    @Override
     public synchronized DingUserPage listUsers(long departmentId, long cursor, int size) {
         userListCalls.merge(departmentId, 1, Integer::sum);
         DingTalkApiException failure = userListFailures.get(departmentId);

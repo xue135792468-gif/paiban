@@ -14,6 +14,7 @@ import org.springframework.util.StringUtils;
  */
 public record DingTalkSyncDecisions(
         Set<String> excludedDepartments,
+        Set<Long> excludedDepartmentIds,
         Set<String> excludedUserIds,
         Map<String, SuspectedDecision> suspectedDecisions,
         List<DeactivationSelection> deactivationSelections) {
@@ -35,15 +36,34 @@ public record DingTalkSyncDecisions(
     /** The account and binding the administrator actually selected in this preview. */
     public record DeactivationSelection(Long accountId, Long teacherId, String dingtalkUserId) {}
 
+    /** Legacy callers that only exclude departments by name. */
     public DingTalkSyncDecisions(
             Set<String> excludedDepartments,
             Set<String> excludedUserIds,
             Map<String, SuspectedDecision> suspectedDecisions) {
-        this(excludedDepartments, excludedUserIds, suspectedDecisions, List.of());
+        this(excludedDepartments, Set.of(), excludedUserIds, suspectedDecisions, List.of());
+    }
+
+    public DingTalkSyncDecisions(
+            Set<String> excludedDepartments,
+            Set<String> excludedUserIds,
+            Map<String, SuspectedDecision> suspectedDecisions,
+            List<DeactivationSelection> deactivationSelections) {
+        this(excludedDepartments, Set.of(), excludedUserIds, suspectedDecisions, deactivationSelections);
+    }
+
+    public DingTalkSyncDecisions(
+            Set<String> excludedDepartments,
+            Set<Long> excludedDepartmentIds,
+            Set<String> excludedUserIds,
+            Map<String, SuspectedDecision> suspectedDecisions) {
+        this(excludedDepartments, excludedDepartmentIds, excludedUserIds, suspectedDecisions, List.of());
     }
 
     public DingTalkSyncDecisions {
         excludedDepartments = excludedDepartments == null ? Set.of() : Set.copyOf(excludedDepartments);
+        excludedDepartmentIds =
+                excludedDepartmentIds == null ? Set.of() : Set.copyOf(excludedDepartmentIds);
         excludedUserIds = excludedUserIds == null ? Set.of() : Set.copyOf(excludedUserIds);
         suspectedDecisions = suspectedDecisions == null ? Map.of() : Map.copyOf(suspectedDecisions);
         deactivationSelections = validateSelections(deactivationSelections);
@@ -68,18 +88,27 @@ public record DingTalkSyncDecisions(
     }
 
     public static DingTalkSyncDecisions none() {
-        return new DingTalkSyncDecisions(Set.of(), Set.of(), Map.of());
+        return new DingTalkSyncDecisions(Set.of(), Set.of(), Set.of(), Map.of(), List.of());
     }
 
     public static DingTalkSyncDecisions of(
             List<String> excludedDepartments,
             List<String> excludedUserIds,
             List<Decision> suspectedDecisions) {
-        return of(excludedDepartments, excludedUserIds, suspectedDecisions, List.of());
+        return of(excludedDepartments, List.of(), excludedUserIds, suspectedDecisions, List.of());
     }
 
     public static DingTalkSyncDecisions of(
             List<String> excludedDepartments,
+            List<String> excludedUserIds,
+            List<Decision> suspectedDecisions,
+            List<DeactivationSelection> deactivationSelections) {
+        return of(excludedDepartments, List.of(), excludedUserIds, suspectedDecisions, deactivationSelections);
+    }
+
+    public static DingTalkSyncDecisions of(
+            List<String> excludedDepartments,
+            List<Long> excludedDepartmentIds,
             List<String> excludedUserIds,
             List<Decision> suspectedDecisions,
             List<DeactivationSelection> deactivationSelections) {
@@ -92,7 +121,11 @@ public record DingTalkSyncDecisions(
             }
         }
         return new DingTalkSyncDecisions(
-                clean(excludedDepartments), clean(excludedUserIds), decisions, deactivationSelections);
+                clean(excludedDepartments),
+                cleanIds(excludedDepartmentIds),
+                clean(excludedUserIds),
+                decisions,
+                deactivationSelections);
     }
 
     private static Set<String> clean(List<String> values) {
@@ -101,7 +134,20 @@ public record DingTalkSyncDecisions(
         }
         Set<String> cleaned = new java.util.LinkedHashSet<>();
         for (String value : values) {
-            if (value != null && !value.isBlank()) {
+            if (StringUtils.hasText(value)) {
+                cleaned.add(value);
+            }
+        }
+        return Set.copyOf(cleaned);
+    }
+
+    private static Set<Long> cleanIds(List<Long> values) {
+        if (values == null) {
+            return Set.of();
+        }
+        Set<Long> cleaned = new java.util.LinkedHashSet<>();
+        for (Long value : values) {
+            if (value != null) {
                 cleaned.add(value);
             }
         }

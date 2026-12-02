@@ -165,6 +165,47 @@ class HttpDingTalkClientTest {
         server.verify();
     }
 
+    @Test
+    void readsTheRealDepartmentNameAndParent() {
+        expectToken();
+        server.expect(requestTo(containsString("/topapi/v2/department/get")))
+                .andRespond(withSuccess(
+                        """
+                        {"errcode":0,"result":{"dept_id":1,"name":"实验中学","parent_id":0}}""",
+                        MediaType.APPLICATION_JSON));
+
+        assertThat(client().getDepartment(1))
+                .isEqualTo(new com.paiban.integration.domain.DingDepartment(1L, "实验中学", 0L));
+        server.verify();
+    }
+
+    @Test
+    void fallsBackToTheGenericRootNameWhenDepartmentDetailsFail() {
+        expectToken();
+        server.expect(requestTo(containsString("/topapi/v2/department/get")))
+                .andRespond(withSuccess(
+                        """
+                        {"errcode":60003,"errmsg":"department not found","access_token":"secret-token"}""",
+                        MediaType.APPLICATION_JSON));
+
+        assertThat(client().getDepartment(1))
+                .isEqualTo(new com.paiban.integration.domain.DingDepartment(1L, "根部门", null));
+        server.verify();
+    }
+
+    @Test
+    void fallsBackToTheGenericRootNameWhenTheDepartmentPayloadIsIncomplete() {
+        expectToken();
+        server.expect(requestTo(containsString("/topapi/v2/department/get")))
+                .andRespond(withSuccess(
+                        """
+                        {"errcode":0,"result":{"dept_id":1}}""",
+                        MediaType.APPLICATION_JSON));
+
+        assertThat(client().getDepartment(1).name()).isEqualTo("根部门");
+        server.verify();
+    }
+
     private void expectToken() {
         server.expect(requestTo(containsString("/v1.0/oauth2/accessToken")))
                 .andRespond(withSuccess(TOKEN_JSON, MediaType.APPLICATION_JSON));

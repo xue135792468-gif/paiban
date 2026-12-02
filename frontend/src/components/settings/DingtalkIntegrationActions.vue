@@ -13,6 +13,14 @@
         {{ previewing ? '正在拉取通讯录（约 1 分钟）' : '预演同步' }}
       </el-button>
       <el-button
+        :loading="testingNotification"
+        :disabled="!enabled"
+        data-testid="dingtalk-test-notification"
+        @click="testNotification"
+      >
+        {{ testingNotification ? '正在发送…' : '发送测试通知' }}
+      </el-button>
+      <el-button
         type="danger"
         plain
         data-testid="dingtalk-clear"
@@ -42,6 +50,7 @@
 import { ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { http } from '@/api/http'
+import { sendDingTalkTestNotification } from '@/api/integration'
 import { serverMessage } from '@/api/errors'
 
 interface SyncLog {
@@ -66,6 +75,24 @@ const emit = defineEmits<{
 }>()
 
 const clearing = ref(false)
+const testingNotification = ref(false)
+
+/** Hands-on verification of AgentId + the app's work-notification permission. */
+async function testNotification() {
+  testingNotification.value = true
+  try {
+    const { data } = await sendDingTalkTestNotification()
+    if (data.success) {
+      ElMessage.success(data.message)
+    } else {
+      ElMessage.error(data.message)
+    }
+  } catch (e: unknown) {
+    ElMessage.error(serverMessage(e, '发送失败，请检查 AgentId 与应用工作通知权限'))
+  } finally {
+    testingNotification.value = false
+  }
+}
 
 /**
  * Ticket 04: clearing the keys enters the 7-day recycle bin. The secret is kept in

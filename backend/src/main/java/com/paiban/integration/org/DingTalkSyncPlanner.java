@@ -16,6 +16,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 import org.springframework.stereotype.Component;
+import org.springframework.util.StringUtils;
 
 /**
  * Classifies every remote user into CREATE / MERGE / SUSPECTED / SKIP.
@@ -68,13 +69,13 @@ public class DingTalkSyncPlanner {
                 items.add(skip(user, "已排除", List.of()));
                 continue;
             }
-            Optional<Teacher> matched = matcher.match(user);
+            Optional<DingTalkTeacherMatcher.MatchResult> matched = matcher.matchWithBasis(user);
             if (matched.isPresent()) {
-                Teacher teacher = matched.get();
+                Teacher teacher = matched.get().teacher();
                 claimedTeachers.add(teacher.getId());
                 items.add(protectedUnbound(teacher)
                         ? skip(user, PROTECTED_BINDING_REASON, List.of())
-                        : matchedItem(user, teacher));
+                        : matchedItem(user, teacher, matched.get().basis()));
             } else {
                 unmatched.add(user);
             }
@@ -118,13 +119,14 @@ public class DingTalkSyncPlanner {
         return bindingPolicy.requiresExplicitFirstBinding(teacher);
     }
 
-    private Item matchedItem(DingUser user, Teacher teacher) {
+    private Item matchedItem(
+            DingUser user, Teacher teacher, DingTalkTeacherMatcher.MatchBasis matchBasis) {
         List<FieldChange> fills = rules.fills(teacher, user);
         List<FieldChange> conflicts = rules.conflicts(teacher, user);
         if (!fills.isEmpty()) {
             return new Item(
                     user, Category.MERGE, "补齐 " + fills.size() + " 项",
-                    teacher.getId(), teacher.getName(), fills, conflicts, List.of());
+                    teacher.getId(), teacher.getName(), fills, conflicts, List.of(), matchBasis);
         }
         if (!conflicts.isEmpty()) {
             return new Item(
@@ -178,8 +180,14 @@ public class DingTalkSyncPlanner {
         }
         // A user who belongs to another, still-included department must survive the
         // exclusion: excluding 食堂 must not drop someone who also teaches in 全校教职工.
-        return !user.departmentNames().isEmpty()
-                && user.departmentNames().stream().allMatch(decisions.excludedDepartments()::contains);
+        if (user.departmentRefs().isEmpty()) {
+            return !user.departmentNames().isEmpty()
+                    && user.departmentNames().stream().allMatch(decisions.excludedDepartments()::contains);
+        }
+        return user.departmentRefs().stream().allMatch(ref ->
+                (ref.id() != null && decisions.excludedDepartmentIds().contains(ref.id()))
+                        || (StringUtils.hasText(ref.name())
+                                && decisions.excludedDepartments().contains(ref.name())));
     }
 
     private boolean isBlank(String value) {

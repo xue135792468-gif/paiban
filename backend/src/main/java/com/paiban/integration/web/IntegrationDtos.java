@@ -16,6 +16,8 @@ public final class IntegrationDtos {
 
     public record DingTalkTestConnectionResponse(boolean success, String code, String message) {}
 
+    public record DingTalkTestNotificationResponse(boolean success, String message) {}
+
     public record DingTalkEventRequest(String type, String userId, String name, String mobile,
                                        String email, String jobNumber) {}
 

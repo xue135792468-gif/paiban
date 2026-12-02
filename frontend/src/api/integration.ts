@@ -1,3 +1,5 @@
+import { http } from '@/api/http'
+
 /** Result of an organisation sync (`/integrations/{platform}/sync`). */
 export interface SyncResult {
   success: boolean
@@ -38,6 +40,12 @@ export interface SyncCandidate {
 }
 
 export type SyncCategory = 'CREATE' | 'MERGE' | 'SUSPECTED' | 'SKIP'
+export type MatchBasis = 'DINGTALK_USER_ID' | 'EMPLOYEE_NO' | 'PHONE'
+
+export interface SyncDepartmentRef {
+  id: number | null
+  name: string | null
+}
 
 export interface SyncItem {
   userId: string
@@ -45,6 +53,8 @@ export interface SyncItem {
   employeeNo: string | null
   phone: string | null
   departments: string[]
+  departmentIds?: number[]
+  departmentRefs?: SyncDepartmentRef[]
   active: boolean
   category: SyncCategory
   reason: string
@@ -53,9 +63,12 @@ export interface SyncItem {
   fills: SyncFieldChange[]
   conflicts: SyncFieldChange[]
   candidates: SyncCandidate[]
+  matchBasis?: MatchBasis | null
+  matchBasisLabel?: string | null
 }
 
 export interface SyncDepartmentGroup {
+  departmentId?: number | null
   department: string
   items: SyncItem[]
 }
@@ -108,22 +121,47 @@ export interface SuspectedDecision {
 
 export interface SyncConfirmRequest {
   excludedDepartments: string[]
+  excludedDepartmentIds: number[]
   excludedUserIds: string[]
   suspectedDecisions: SuspectedDecision[]
   deactivationSelections?: DeactivationSelection[]
 }
 
+export interface DingTalkTestNotificationResult {
+  success: boolean
+  message: string
+}
+
+/** Verifies AgentId + the app's work-notification permission end to end. */
+export function sendDingTalkTestNotification() {
+  return http.post<DingTalkTestNotificationResult>('/integrations/dingtalk/test-notification')
+}
+
 /**
  * Mirrors the backend exclusion rule: a user is dropped only when every department
- * they belong to is excluded (or when the user is explicitly excluded).
+ * they belong to is excluded (by stable id when present, otherwise by name) or when
+ * the user is explicitly excluded.
  */
 export function isUserIncluded(
-  item: Pick<SyncItem, 'userId' | 'departments'>,
+  item: Pick<SyncItem, 'userId' | 'departments' | 'departmentIds' | 'departmentRefs'>,
   excludedDepartments: string[],
   excludedUserIds: string[],
+  excludedDepartmentIds: number[] = [],
 ): boolean {
   if (excludedUserIds.includes(item.userId)) {
     return false
+  }
+  const refs = item.departmentRefs ?? []
+  if (refs.length > 0) {
+    return !refs.every(
+      (ref) =>
+        (ref.id != null && excludedDepartmentIds.includes(ref.id)) ||
+        (ref.name != null && excludedDepartments.includes(ref.name)),
+    )
+  }
+  const departmentIds = item.departmentIds ?? []
+  if (departmentIds.length > 0) {
+    return !departmentIds.every((id) => excludedDepartmentIds.includes(id))
   }
   if (item.departments.length === 0) {
     return true

@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import ElementPlus, { ElMessageBox } from 'element-plus'
 import DingTalkSyncPreview from './DingTalkSyncPreview.vue'
-import type { SyncPreview } from '@/api/integration'
+import type { SyncItem, SyncPreview } from '@/api/integration'
 
 function makePreview(overrides: Partial<SyncPreview> = {}): SyncPreview {
   return {
@@ -89,6 +89,7 @@ describe('DingTalkSyncPreview: 待停用账号选择与确认', () => {
     expect(emitted).toHaveLength(1)
     expect(emitted?.[0]?.[0]).toEqual({
       excludedDepartments: [],
+      excludedDepartmentIds: [],
       excludedUserIds: [],
       suspectedDecisions: [],
       deactivationSelections: [
@@ -136,6 +137,7 @@ describe('DingTalkSyncPreview: 待停用账号选择与确认', () => {
 
     expect(wrapper.emitted('confirm')?.[0]?.[0]).toEqual({
       excludedDepartments: [],
+      excludedDepartmentIds: [],
       excludedUserIds: [],
       suspectedDecisions: [],
       deactivationSelections: [],
@@ -194,6 +196,7 @@ describe('DingTalkSyncPreview: 待停用账号选择与确认', () => {
     await flushPromises()
     expect(wrapper.emitted('confirm')?.[0]?.[0]).toEqual({
       excludedDepartments: [],
+      excludedDepartmentIds: [],
       excludedUserIds: [],
       suspectedDecisions: [],
       deactivationSelections: [
@@ -254,12 +257,173 @@ describe('DingTalkSyncPreview: 待停用账号选择与确认', () => {
 
     expect(wrapper.emitted('confirm')?.[0]?.[0]).toEqual({
       excludedDepartments: [],
+      excludedDepartmentIds: [],
       excludedUserIds: [],
       suspectedDecisions: [],
       deactivationSelections: [
         { accountId: 41, teacherId: 399, dingtalkUserId: 'dd-new-41' },
         { accountId: 99, teacherId: 398, dingtalkUserId: 'dd-missing-99' },
       ],
+    })
+    wrapper.unmount()
+  })
+})
+
+function syncItem(overrides: Partial<SyncItem> = {}): SyncItem {
+  return {
+    userId: 'dd-1',
+    name: '王老师',
+    employeeNo: null,
+    phone: null,
+    departments: ['高一年级'],
+    departmentIds: [10],
+    active: true,
+    category: 'CREATE',
+    reason: '新增教师',
+    matchedTeacherId: null,
+    matchedTeacherName: null,
+    fills: [],
+    conflicts: [],
+    candidates: [],
+    ...overrides,
+  }
+}
+
+function previewWith(items: SyncItem[], groups: { departmentId?: number | null; department: string }[] = []) {
+  return makePreview({
+    summary: { create: 0, merge: 0, suspected: 0, skip: 0 },
+    departments: groups.length
+      ? groups.map((group) => ({
+          departmentId: group.departmentId ?? null,
+          department: group.department,
+          items: items.filter((item) =>
+            (item.departmentIds ?? []).includes(group.departmentId ?? -1),
+          ),
+        }))
+      : [{ departmentId: 10, department: '高一年级', items }],
+    deactivations: [],
+  })
+}
+
+describe('DingTalkSyncPreview: 匹配依据与批量合并防误操作', () => {
+  it('补齐条目展示具体匹配依据徽章', async () => {
+    const wrapper = mount(DingTalkSyncPreview, {
+      props: {
+        preview: previewWith([
+          syncItem({
+            category: 'MERGE',
+            matchBasis: 'EMPLOYEE_NO',
+            matchBasisLabel: '匹配工号',
+            matchedTeacherId: 301,
+            matchedTeacherName: '王老师',
+          }),
+        ]),
+        confirming: false,
+      },
+      global: { plugins: [ElementPlus] },
+    })
+    await flushPromises()
+
+    expect(wrapper.get('[data-testid="dingtalk-match-basis"]').text()).toBe('匹配工号')
+    wrapper.unmount()
+  })
+
+  it('全部合并同名教师只合并唯一候选，多候选保持跳过并提示逐条选择', async () => {
+    const single = syncItem({
+      userId: 'dd-single',
+      name: '单候选',
+      category: 'SUSPECTED',
+      candidates: [{ id: 101, name: '单候选', employeeNo: null, phone: null }],
+    })
+    const multiple = syncItem({
+      userId: 'dd-multi',
+      name: '多候选',
+      category: 'SUSPECTED',
+      candidates: [
+        { id: 201, name: '多候选', employeeNo: 'E1', phone: null },
+        { id: 202, name: '多候选', employeeNo: 'E2', phone: null },
+      ],
+    })
+    const wrapper = mount(DingTalkSyncPreview, {
+      props: { preview: previewWith([single, multiple]), confirming: false },
+      global: { plugins: [ElementPlus] },
+    })
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('多候选同名需逐条选择')
+    await wrapper.get('[data-testid="dingtalk-merge-all"]').trigger('click')
+    await flushPromises()
+    await wrapper.get('[data-testid="dingtalk-confirm"]').trigger('click')
+    await flushPromises()
+
+    const emitted = wrapper.emitted('confirm')?.[0]?.[0] as {
+      suspectedDecisions: { userId: string; action: string; teacherId?: number }[]
+    }
+    expect(emitted.suspectedDecisions).toContainEqual({
+      userId: 'dd-single',
+      action: 'MERGE',
+      teacherId: 101,
+    })
+    expect(emitted.suspectedDecisions).toContainEqual({
+      userId: 'dd-multi',
+      action: 'SKIP',
+      teacherId: 201,
+    })
+    wrapper.unmount()
+  })
+
+  it('只有多候选疑似条目时不显示全部合并按钮', async () => {
+    const wrapper = mount(DingTalkSyncPreview, {
+      props: {
+        preview: previewWith([
+          syncItem({
+            userId: 'dd-multi',
+            name: '多候选',
+            category: 'SUSPECTED',
+            candidates: [
+              { id: 201, name: '多候选', employeeNo: 'E1', phone: null },
+              { id: 202, name: '多候选', employeeNo: 'E2', phone: null },
+            ],
+          }),
+        ]),
+        confirming: false,
+      },
+      global: { plugins: [ElementPlus] },
+    })
+    await flushPromises()
+
+    expect(wrapper.text()).not.toContain('全部合并同名教师')
+    expect(wrapper.text()).toContain('多候选同名需逐条选择')
+    wrapper.unmount()
+  })
+})
+
+describe('DingTalkSyncPreview: 部门 ID 排除', () => {
+  it('同名子部门按 ID 独立勾选，排除只上送命中的部门 ID', async () => {
+    const first = syncItem({ userId: 'dd-a', name: '甲老师', departmentIds: [21] })
+    const second = syncItem({ userId: 'dd-b', name: '乙老师', departmentIds: [22] })
+    const wrapper = mount(DingTalkSyncPreview, {
+      props: {
+        preview: previewWith([first, second], [
+          { departmentId: 21, department: '高一年级' },
+          { departmentId: 22, department: '高一年级' },
+        ]),
+        confirming: false,
+      },
+      global: { plugins: [ElementPlus] },
+    })
+    await flushPromises()
+
+    expect(wrapper.findAll('.el-collapse-item')).toHaveLength(2)
+    await wrapper.get('[data-testid="dingtalk-department-21"] input').trigger('change')
+    await flushPromises()
+
+    await wrapper.get('[data-testid="dingtalk-confirm"]').trigger('click')
+    await flushPromises()
+
+    expect(wrapper.emitted('confirm')?.[0]?.[0]).toMatchObject({
+      excludedDepartments: [],
+      excludedDepartmentIds: [21],
     })
     wrapper.unmount()
   })
