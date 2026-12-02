@@ -14,7 +14,7 @@ The home view (`/`) adapts by role: users holding any of the 8 `PIPELINE_MANAGER
 
 - Log in as an administrator (`admin` / `admin123`) to land directly on `/` (`排课流程`). Regular teachers linked to a `teacherId` with `timetable:view:own` (and without draft-management permissions) land on `/workbench/timetable` after login via `useLoginLanding.ts` and reach `TeacherHomeView` by navigating to `/` (for example clicking sidebar **排课流程**).
 - Switch layout style under **设置** (`/settings/general`, `排课流程展示样式` card: `flowchart` / `stepper`).
-- Click any diagnostic action button or node to open the full-width editor with `PipelineContextBar` at the top of `<el-main>`.
+- Click any diagnostic action button or node to open the full-width editor with `PipelineContextBar` at the top of `<el-main>`. When DingTalk is enabled and the organization stage is missing data, `pipeline-subnode-org-teachers` and its diagnostic also expose 去同步钉钉 (`pipeline-dingtalk-sync-org-teachers` / `diagnostic-dingtalk-sync`); see [DingTalk dual-directory sync](./dingtalk-dual-directory-sync.md).
 
 ## Driving it with control-paiban
 

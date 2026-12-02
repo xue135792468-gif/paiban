@@ -99,6 +99,17 @@ public class FakeDingTalkClient implements DingTalkClient {
         return this;
     }
 
+    /**
+     * 家校通讯录：只清空家校部门树与花名册，保留教职工目录。
+     * E2E 种子端点按「重置家校 + 重建目录」的方式反复播种，不能连带删掉预演用的教职工。
+     */
+    public synchronized FakeDingTalkClient clearHomeSchoolDirectory() {
+        homeSchoolDepartments.clear();
+        homeSchoolRosters.clear();
+        homeSchoolFailure = null;
+        return this;
+    }
+
     /** 家校通讯录：追加一个确定性的部门节点。 */
     public synchronized FakeDingTalkClient addHomeSchoolDepartment(
             long deptId, String name, HomeSchoolDeptType deptType, Long parentDeptId) {

@@ -14,7 +14,7 @@ The settings centre saves each configuration card separately with no page-level 
 
 ## How to reach it
 
-- Open **设置** in the left navigation bar (`/settings/general`). Each card has its own save button with no page-level 保存设置 button. Switch tabs for **AI 配置** (`/settings/ai`; legacy `/ai` and `/admin/ai-providers` redirect here), **账号**, **账号审计**, and **最近删除** according to permissions.
+- Open **设置** in the left navigation bar (`/settings/general`). Each card has its own save button with no page-level 保存设置 button. Switch tabs for **AI 配置** (`/settings/ai`; legacy `/ai` and `/admin/ai-providers` redirect here), **账号**, **账号审计**, and **最近删除** according to permissions. The DingTalk card's 预演同步 / 发送测试通知 / 预演家校通讯录 journeys are documented in [DingTalk dual-directory sync](./dingtalk-dual-directory-sync.md).
 - Open **数据管理**, then **基础档案**, then **教师** (`/data/teachers`), and click **新建教师** or a row's **编辑** button.
 - Admins (`assignment:manage`) reach `/data/assignments` via **数据管理**, then **排课输入** → **任课表** (`/data/teaching-matrix`), then **列表视图** (`data-testid="matrix-list-view"`) to verify teacher options show `姓名 (学科)`; the **授课任务** tab under **排课输入** renders only for `assignment:view:own`-only users.
 
