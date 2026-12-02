@@ -12,12 +12,15 @@ import com.paiban.integration.auth.DingTalkAuthProvider;
 import com.paiban.integration.domain.DingUser;
 import com.paiban.integration.org.DingTalkOrgDataProvider;
 import com.paiban.integration.org.DingTalkSyncDecisions;
+import com.paiban.integration.org.HomeSchoolSyncService;
 import com.paiban.integration.org.OrgSyncResult;
 import com.paiban.integration.service.DingTalkConnectionProbeService;
 import com.paiban.integration.service.DingTalkWorkNotificationProbeService;
 import com.paiban.integration.web.DingTalkSyncDtos.ConfirmRequest;
 import com.paiban.integration.web.DingTalkSyncDtos.SyncPreviewDto;
 import com.paiban.integration.web.DingTalkSyncDtos.SuspectedDecisionDto;
+import com.paiban.integration.web.HomeSchoolSyncDtos.ConfirmResultDto;
+import com.paiban.integration.web.HomeSchoolSyncDtos.PreviewDto;
 import com.paiban.integration.web.IntegrationDtos.DingTalkConfigDto;
 import com.paiban.integration.web.IntegrationDtos.DingTalkEventRequest;
 import com.paiban.integration.web.IntegrationDtos.DingTalkLoginRequest;
@@ -53,6 +56,7 @@ public class IntegrationController {
     private final DingtalkConfigLifecycleService dingtalkLifecycle;
     private final DingTalkConnectionProbeService probeService;
     private final DingTalkWorkNotificationProbeService notificationProbeService;
+    private final HomeSchoolSyncService homeSchoolSyncService;
 
     public IntegrationController(
             SettingsService settings,
@@ -62,7 +66,8 @@ public class IntegrationController {
             FoundationService foundation,
             DingtalkConfigLifecycleService dingtalkLifecycle,
             DingTalkConnectionProbeService probeService,
-            DingTalkWorkNotificationProbeService notificationProbeService) {
+            DingTalkWorkNotificationProbeService notificationProbeService,
+            HomeSchoolSyncService homeSchoolSyncService) {
         this.settings = settings;
         this.authProvider = authProvider;
         this.orgProvider = orgProvider;
@@ -71,6 +76,7 @@ public class IntegrationController {
         this.dingtalkLifecycle = dingtalkLifecycle;
         this.probeService = probeService;
         this.notificationProbeService = notificationProbeService;
+        this.homeSchoolSyncService = homeSchoolSyncService;
     }
 
     /**
@@ -175,6 +181,25 @@ public class IntegrationController {
     @PreAuthorize("hasAuthority('" + Permissions.INTEGRATION_MANAGE + "')")
     public OrgSyncResult confirm(@RequestBody(required = false) ConfirmRequest request) {
         return orgProvider.confirm(decisions(request));
+    }
+
+    /** 家校通讯录预演：严格只读，不写业务表也不写审计。 */
+    @PostMapping("/integrations/dingtalk/home-school/sync/preview")
+    @PreAuthorize("hasAuthority('" + Permissions.INTEGRATION_MANAGE + "')")
+    public PreviewDto homeSchoolPreview(
+            @RequestBody(required = false) HomeSchoolSyncDtos.PreviewRequest request) {
+        return HomeSchoolSyncDtos.from(
+                homeSchoolSyncService.preview(request == null ? null : request.semesterId()));
+    }
+
+    /** 家校通讯录确认：按勾选班级幂等写入年级、行政班与教学班。 */
+    @PostMapping("/integrations/dingtalk/home-school/sync/confirm")
+    @PreAuthorize("hasAuthority('" + Permissions.INTEGRATION_MANAGE + "')")
+    public ConfirmResultDto homeSchoolConfirm(
+            @RequestBody(required = false) HomeSchoolSyncDtos.ConfirmRequest request) {
+        return HomeSchoolSyncDtos.from(homeSchoolSyncService.confirm(
+                request == null ? null : request.semesterId(),
+                request == null ? null : request.selectedClassDeptIds()));
     }
 
     private DingTalkSyncDecisions decisions(ConfirmRequest request) {
