@@ -4,7 +4,7 @@
 
 **Blocked by:** 02
 
-**Status:** ready-for-agent
+**Status:** in-progress
 
 参考：[正式规格](../spec.md)、[ADR-0041](../../../docs/adr/0041-dingtalk-dual-directory-sync-and-preview-polish.md)、[ADR-0011](../../../docs/adr/0011-semester-data-isolation.md)、[ADR-0038](../../../docs/adr/0038-course-weekly-hours-and-teaching-matrix.md)
 

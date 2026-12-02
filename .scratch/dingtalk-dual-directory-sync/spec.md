@@ -1,6 +1,6 @@
 # 钉钉双通讯录同步（内部教职工与家校年级班级）及预演体验收口
 
-Status: ready-for-agent
+Status: in-progress
 日期：2026-12-02
 参考：[术语表](../../GLOSSARY.md)、[ADR-0041](../../docs/adr/0041-dingtalk-dual-directory-sync-and-preview-polish.md)、[ADR-0023](../../docs/adr/0023-dingtalk-sync-scope-follows-permissions.md)、[ADR-0024](../../docs/adr/0024-dingtalk-sync-preview-and-merge.md)、[ADR-0036](../../docs/adr/0036-dingtalk-first-login-identity-and-password-recovery.md)、[ADR-0038](../../docs/adr/0038-course-weekly-hours-and-teaching-matrix.md)
 
