@@ -2,13 +2,12 @@
 
 ## 当前状态（2026-12-03）
 
-- 钉钉双通讯录同步（内部教职工预演收口 + 家校通讯录只读预演/确认）已完成开发、双轴 `/code-review` 与全量门禁验收。代码位于分支 `feat/dingtalk-dual-directory-sync`，待合入 `main`。
-  - 正式规格见 [dingtalk-dual-directory-sync/spec.md](dingtalk-dual-directory-sync/spec.md)，交付记录与唯一实测统计见 [05-e2e-verification-map-and-acceptance.md](dingtalk-dual-directory-sync/issues/05-e2e-verification-map-and-acceptance.md#delivery-record)。
-  - 新增可空增量迁移 `V69__dingtalk_home_school_external_ids.sql`（`grade`/`admin_class` 的 `dingtalk_dept_id` + 学期内唯一索引），已通过 H2 2.3/PostgreSQL 兼容门禁；双向门/单向门说明见交付记录。
-  - 真实钉钉家校权限与工作通知未在 CI 验证（E2E 使用 fake 客户端）；部署后需由超级管理员用设置页「发送测试通知」与「预演家校通讯录」实测。
-- **旧状态（2026-12-01）**：
+- 钉钉双通讯录同步已完成开发、双轴 `/code-review` 与全量门禁验收。代码位于分支 `feat/dingtalk-dual-directory-sync`，待合入 `main`。
+  - 正式规格见 [dingtalk-dual-directory-sync/spec.md](dingtalk-dual-directory-sync/spec.md)。交付记录与唯一实测统计见 [05-e2e-verification-map-and-acceptance.md](dingtalk-dual-directory-sync/issues/05-e2e-verification-map-and-acceptance.md#delivery-record)。
+  - 新增可空增量迁移 `V69__dingtalk_home_school_external_ids.sql`，为 `grade` 与 `admin_class` 增加 `dingtalk_dept_id` 和学期内唯一索引。迁移已通过 H2 2.3 与 PostgreSQL 兼容门禁。回滚说明见交付记录。
+  - 真实钉钉家校权限与工作通知未在 CI 验证，E2E 使用 fake 客户端。部署后需超级管理员在设置页点「发送测试通知」和「预演家校通讯录」。
 
-## 当前状态（2026-12-01）
+## 旧状态（2026-12-01）
 
 - 第 1 期排课流程总控台、导航精简与双工作表任课表已完成开发、双轴 `/code-review` 与全量门禁验收。代码位于分支 `feat/scheduling-pipeline-phase1`，待合入 `main`。
   - 正式规格见 [scheduling-pipeline-phase1/spec.md](scheduling-pipeline-phase1/spec.md)，交付记录见 [06-e2e-regression-verification-map-and-acceptance.md](scheduling-pipeline-phase1/issues/06-e2e-regression-verification-map-and-acceptance.md#delivery-record)。按 `docs/agents/issue-tracker.md` 约定，实测数据只保留在该交付记录中，不在此重复。

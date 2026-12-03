@@ -25,18 +25,20 @@
 
 ## Delivery record
 
-- 交付提交：`ca66f7fe`（集成分支 `feat/dingtalk-dual-directory-sync`；包含票 01-05 与评审修复）。
-- 冻结验证：`VITEST_MAX_WORKERS=4 bash scripts/verify-run.sh dingtalk-dual-directory-sync-r3 --full`
+- 交付提交 `ca66f7fe`。集成分支 `feat/dingtalk-dual-directory-sync` 包含票 01-05 与评审修复。
+- 冻结验证命令：`VITEST_MAX_WORKERS=4 bash scripts/verify-run.sh dingtalk-dual-directory-sync-r3 --full`。
   - 回执：[receipt.txt](../../verification/dingtalk-dual-directory-sync-r3/receipt.txt)
-  - `COMMAND_EXIT_CODE=0`、`TOOL_EXIT_CODE=0`、`SOURCE_IDENTICAL=1`、`SOURCE_DRIFT_FILES=0`
-  - 前端：ESLint `--max-warnings 0`、`vue-tsc -b && vite build`、Vitest **130 个文件 / 977 个用例**全绿
-  - 后端：`./mvnw -B verify` **1433 个用例，0 failures / 0 errors / 8 skipped**（跳过项为 `PostgresContainerIT` 等无 Docker 场景）
-  - Playwright：**165 passed**（含新增 `dingtalk-dual-directory-sync.spec.ts`）
-  - 仓库守卫：SFC ≤600、module boundaries、migration versions（68 个唯一版本，含 `V69__dingtalk_home_school_external_ids.sql`）、blank checks、ticket statuses、AI HTTP timeouts 全绿
-- 双轴 `/code-review`（固定点 `48f2eb66`，Standards + Spec）：
-  - Standards：2 个硬问题已修（预演汇总计数改为与同屏 `grades` 同源；`isUserIncluded` 的部门 ID/ref 分支补齐单测）；判断项已处理（空名称预演判 `SKIP`、`88/60020` 不再误判家校权限、E2E toast 文案提取常量）。状态字符串 `CREATE/UPDATE/UNCHANGED/SKIP` 保留为 DTO 契约，不改为枚举。
-  - Spec：已修家校审计进入同步日志、年级改名刷新「{年级名}班主任」分组、回收站同名年级/班级返回 409、无学期分支入口收窄、E2E 补人数/班主任落库校验。以下为有意口径：「未分年级」虚拟组不可导入（避免无年级外键的行政班）；`HomeroomGroupSync` 只维护当前学期，符合 ADR-0038「始终依据当前学期」。
-- V69 迁移门说明：
-  - **双向门**：仅新增可空列 `dingtalk_dept_id` 与标准唯一索引，不改写存量数据；回滚时 drop index/column 不触碰本地年级、行政班与课表。
-  - **单向门**：一旦家校同步已写入外部 ID，再删除该列会丢失稳定幂等映射，后续只能按名称匹配；标准回滚应只回退应用版本、保留列。软删除时清空外部 ID，H2 2.3 与 PostgreSQL 的唯一索引均允许多个 `NULL`。
-- 真实钉钉租户未在 CI 验证（E2E 使用 fake 客户端）；部署后需由超级管理员在设置页执行「发送测试通知」与「预演家校通讯录」，确认 AgentId、工作通知权限与家校通讯录读取权限。
+  - 命令退出码 0，工具退出码 0，源码前后一致，源码漂移文件数 0。
+  - 前端：ESLint 无警告，`vue-tsc -b && vite build` 通过，Vitest 130 个文件、977 个用例全部通过。
+  - 后端：`./mvnw -B verify` 运行 1433 个用例，0 失败、0 错误、8 跳过。跳过项来自无 Docker 的 `PostgresContainerIT` 等场景。
+  - Playwright：165 个用例通过，包含新增的 `dingtalk-dual-directory-sync.spec.ts`。
+  - 仓库守卫全部通过：SFC 不超过 600 行，module boundaries，迁移版本 68 个且唯一，包含 `V69__dingtalk_home_school_external_ids.sql`，blank checks，ticket statuses，AI HTTP timeouts。
+- 双轴 `/code-review`，固定点 `48f2eb66`。
+  - Standards 轴修复 2 个阻断问题。预演汇总计数改用同屏 `grades` 数据。`isUserIncluded` 的部门 ID 与 ref 分支补了单测。另处理 3 个判断项：空名称预演判 `SKIP`；`88/60020` 不再识别为家校权限；E2E toast 文案改为常量。状态字符串 `CREATE/UPDATE/UNCHANGED/SKIP` 保留为 DTO 契约。
+  - Spec 轴修复 5 处。家校审计进入同步日志。年级改名刷新「{年级名}班主任」分组。回收站同名年级或班级返回 409。无学期分支的钉钉入口收窄。E2E 补人数与班主任落库校验。
+  - 以下行为是有意设计。「未分年级」虚拟组不可导入，避免写入没有年级外键的行政班。班主任分组只维护当前学期，符合 ADR-0038。
+- V69 迁移的回滚边界。
+  - 正向迁移只新增可空列 `dingtalk_dept_id` 和标准唯一索引，不改写存量数据。回滚时删除索引和列，不会修改本地年级、行政班与课表。
+  - 同步写入外部 ID 后再删除该列，会丢失稳定幂等映射，后续只能按名称匹配。标准回滚应只回退应用版本，保留列。
+  - 软删除时清空外部 ID。H2 2.3 与 PostgreSQL 的唯一索引都允许多个 `NULL`。
+- 真实钉钉租户未在 CI 验证，E2E 使用 fake 客户端。部署后需超级管理员在设置页执行「发送测试通知」和「预演家校通讯录」，确认 AgentId、工作通知权限与家校通讯录读取权限。
