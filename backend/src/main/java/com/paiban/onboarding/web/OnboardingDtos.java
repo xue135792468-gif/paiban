@@ -38,7 +38,8 @@ public final class OnboardingDtos {
             String status,
             String summary,
             String actionLabel,
-            String actionRoute) {}
+            String actionRoute,
+            String dingtalkSyncRoute) {}
 
     public record PipelineStageDto(
             String key,

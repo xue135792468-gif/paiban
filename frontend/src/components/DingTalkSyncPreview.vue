@@ -22,7 +22,8 @@
           将停用 {{ selectedDeactivations.length }}
         </el-tag>
         <span class="spacer" />
-        <el-button v-if="hasSuspectedCandidates" link type="primary" @click="mergeAll">
+        <span v-if="hasMultiCandidateSuspected" class="hint inline">多候选同名需逐条选择</span>
+        <el-button v-if="hasSingleCandidateSuspected" link type="primary" data-testid="dingtalk-merge-all" @click="mergeAll">
           全部合并同名教师
         </el-button>
         <el-button
@@ -92,14 +93,15 @@
       <el-collapse v-if="preview.departments.length" :default-expanded-names="defaultExpanded" class="groups">
         <el-collapse-item
           v-for="group in preview.departments"
-          :key="group.department"
-          :name="group.department"
+          :key="groupKey(group)"
+          :name="groupKey(group)"
         >
           <template #title>
             <span class="group-head" @click.stop>
               <el-checkbox
-                :model-value="!excludedDepartments.includes(group.department)"
-                @change="toggleDepartment(group.department)"
+                :model-value="!isDepartmentExcluded(group)"
+                :data-testid="`dingtalk-department-${group.departmentId ?? group.department}`"
+                @change="toggleDepartment(group)"
               />
               <span class="group-name">{{ group.department }}</span>
               <span class="group-counts">{{ groupCounts(group.items) }}</span>
@@ -132,7 +134,10 @@
             </el-table-column>
             <el-table-column label="说明">
               <template #default="{ row }">
-                <div>{{ row.reason }}</div>
+                <div>
+                  {{ row.reason }}
+                  <el-tag v-if="row.matchBasisLabel" size="small" type="info" class="basis" data-testid="dingtalk-match-basis">{{ row.matchBasisLabel }}</el-tag>
+                </div>
                 <div v-if="row.fills.length" class="fills">补齐：{{ changesText(row.fills) }}</div>
                 <div v-if="row.conflicts.length" class="conflicts">
                   冲突未覆盖：{{ changesText(row.conflicts) }}
@@ -183,6 +188,7 @@ import type {
   DeactivationCandidate,
   SyncCandidate,
   SyncConfirmRequest,
+  SyncDepartmentGroup,
   SyncFieldChange,
   SyncItem,
   SyncPreview,
@@ -193,6 +199,7 @@ const props = defineProps<{ preview: SyncPreview; confirming: boolean }>()
 const emit = defineEmits<{ confirm: [request: SyncConfirmRequest] }>()
 
 const excludedDepartments = ref<string[]>([])
+const excludedDepartmentIds = ref<number[]>([])
 const excludedUserIds = ref<string[]>([])
 const excludedDeactivationAccountIds = ref<number[]>([])
 const decisions = reactive<Record<string, { action: SuspectedAction; teacherId?: number }>>({})
@@ -201,6 +208,7 @@ watch(
   () => props.preview,
   (preview) => {
     excludedDepartments.value = []
+    excludedDepartmentIds.value = []
     excludedUserIds.value = []
     excludedDeactivationAccountIds.value = []
     Object.keys(decisions).forEach((key) => delete decisions[key])
@@ -239,13 +247,19 @@ const selectedDeactivations = computed<DeactivationCandidate[]>(() =>
   ),
 )
 
-const hasSuspectedCandidates = computed(() =>
+const hasSingleCandidateSuspected = computed(() =>
   allItems(props.preview).some(
-    (item) => item.category === 'SUSPECTED' && item.candidates.length > 0,
+    (item) => item.category === 'SUSPECTED' && item.candidates.length === 1,
   ),
 )
 
-const defaultExpanded = computed(() => props.preview.departments.map((group) => group.department))
+const hasMultiCandidateSuspected = computed(() =>
+  allItems(props.preview).some(
+    (item) => item.category === 'SUSPECTED' && item.candidates.length >= 2,
+  ),
+)
+
+const defaultExpanded = computed(() => props.preview.departments.map(groupKey))
 
 const confirmCount = computed(() => {
   let total = 0
@@ -278,10 +292,33 @@ function allItems(preview: SyncPreview): SyncItem[] {
 }
 
 function included(item: SyncItem): boolean {
-  return isUserIncluded(item, excludedDepartments.value, excludedUserIds.value)
+  return isUserIncluded(
+    item,
+    excludedDepartments.value,
+    excludedUserIds.value,
+    excludedDepartmentIds.value,
+  )
 }
 
-function toggleDepartment(department: string) {
+function groupKey(group: SyncDepartmentGroup): string {
+  return String(group.departmentId ?? group.department)
+}
+
+function isDepartmentExcluded(group: SyncDepartmentGroup): boolean {
+  return group.departmentId != null
+    ? excludedDepartmentIds.value.includes(group.departmentId)
+    : excludedDepartments.value.includes(group.department)
+}
+
+function toggleDepartment(group: SyncDepartmentGroup) {
+  if (group.departmentId != null) {
+    const id = group.departmentId
+    excludedDepartmentIds.value = excludedDepartmentIds.value.includes(id)
+      ? excludedDepartmentIds.value.filter((value) => value !== id)
+      : [...excludedDepartmentIds.value, id]
+    return
+  }
+  const department = group.department
   excludedDepartments.value = excludedDepartments.value.includes(department)
     ? excludedDepartments.value.filter((value) => value !== department)
     : [...excludedDepartments.value, department]
@@ -305,7 +342,8 @@ function toggleDeactivation(accountId: number) {
 
 function mergeAll() {
   for (const item of allItems(props.preview)) {
-    if (item.category === 'SUSPECTED' && item.candidates.length > 0) {
+    // Multi-candidate rows stay SKIP: choosing a person there is a manual decision.
+    if (item.category === 'SUSPECTED' && item.candidates.length === 1) {
       decisions[item.userId] = { action: 'MERGE', teacherId: item.candidates[0].id }
     }
   }
@@ -339,6 +377,7 @@ async function confirm() {
   }))
   emit('confirm', {
     excludedDepartments: excludedDepartments.value,
+    excludedDepartmentIds: excludedDepartmentIds.value,
     excludedUserIds: excludedUserIds.value,
     suspectedDecisions,
     deactivationSelections: currentDeactivations,
@@ -451,5 +490,8 @@ function candidateLabel(candidate: SyncCandidate): string {
   display: flex;
   gap: 8px;
   margin-top: 6px;
+}
+.basis {
+  margin-left: 6px;
 }
 </style>

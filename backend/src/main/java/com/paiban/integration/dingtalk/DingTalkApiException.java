@@ -1,7 +1,10 @@
 package com.paiban.integration.dingtalk;
 
+import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.regex.Pattern;
+import org.springframework.util.StringUtils;
 
 /**
  * A structured error returned by the DingTalk open platform. Carries the
@@ -12,6 +15,12 @@ public class DingTalkApiException extends RuntimeException {
 
     private static final int DEPARTMENT_UNAVAILABLE = 41;
     private static final int IP_WHITELIST_SUB_CODE = 60020;
+    private static final Set<Integer> HOME_SCHOOL_PERMISSION_CODES = Set.of(60011, 50004, 88);
+
+    /** 家校接口未授权时的中文操作指引，直接进入异常消息供前端展示。 */
+    public static final String HOME_SCHOOL_PERMISSION_GUIDANCE =
+            "钉钉家校通讯录权限未开通，请在钉钉开放平台为当前应用勾选『家校通讯录』读取权限后重试";
+
     /** OAPI carries the token as a query parameter, so transport errors can echo it. */
     private static final Pattern ACCESS_TOKEN = Pattern.compile("(?i)(access_token=)[^&\\s\"']+");
 
@@ -40,6 +49,30 @@ public class DingTalkApiException extends RuntimeException {
     /** The department does not exist or is not readable; other departments are still usable. */
     public boolean isDepartmentUnavailable() {
         return errorCode == DEPARTMENT_UNAVAILABLE;
+    }
+
+    /**
+     * 家校通讯录接口未开通权限：常见错误码（60011/50004/88）或错误文本里出现
+     * 「权限」「未授权」等提示。调用方据此给出明确的开通指引，而不是泛化失败。
+     */
+    public boolean isHomeSchoolPermissionDenied() {
+        if (isIpWhitelist()) {
+            return false;
+        }
+        if (HOME_SCHOOL_PERMISSION_CODES.contains(errorCode)
+                || HOME_SCHOOL_PERMISSION_CODES.contains(subCode)) {
+            return true;
+        }
+        String message = getMessage();
+        if (!StringUtils.hasText(message)) {
+            return false;
+        }
+        String lower = message.toLowerCase(Locale.ROOT);
+        return message.contains("权限")
+                || message.contains("未授权")
+                || lower.contains("not authorized")
+                || lower.contains("unauthorized")
+                || lower.contains("no permission");
     }
 
     /**

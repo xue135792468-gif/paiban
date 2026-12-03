@@ -30,6 +30,6 @@ Preconditions:
 ## Gotchas
 
 - An empty grade displays `这个年级还没有行政班` in the matrix panel instead of `EmptyStateGuide`, while **导入** stays enabled whenever a semester and grade are selected.
-- **确认导入** stays disabled (`请先处理疑似占位教师并点击「更新预演」后再确认导入`) whenever courses lack `weeklyHours` (until every `<courseName>本次周课时数` input is filled) OR `suspectedPlaceholders` has unresolved or edited resolutions (including re-import of teachers already marked `placeholder: true`) until **更新预演** runs.
+- **确认导入** stays disabled whenever courses lack `weeklyHours` (each empty `<courseName>本次周课时数` shows `待填写周课时数`) OR `suspectedPlaceholders` has unresolved or edited resolutions (including re-import of teachers already marked `placeholder: true`) until **更新预演** runs; the footer hint `请先处理疑似占位教师并点击「更新预演」后再确认导入` appears only for the placeholder case.
 - **返回任课表** (`assignments-matrix-view`) on `/data/assignments` only renders when at least one active semester exists.
 - The **任课表** link is inside the **排课输入** navigation group (`page.getByRole('navigation', { name: '排课输入' }).getByRole('link', { name: '任课表' })`), not in the top-level sidebar.

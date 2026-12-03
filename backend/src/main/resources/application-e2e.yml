@@ -26,3 +26,5 @@ paiban:
     dingtalk:
       enabled: false
       fake: true
+      # 仅 e2e profile：允许 Playwright 通过 /api/e2e/dingtalk/** 播种假通讯录。
+      e2e-seed: true

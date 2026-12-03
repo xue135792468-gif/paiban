@@ -37,7 +37,7 @@ Optional flags:
 Steps `launch` runs to prepare an empty database:
 
 1. Detects the bundled JDK 21 and Maven repository in `.tools/`, and rebuilds `backend/target/paiban-backend-0.1.0-SNAPSHOT.jar` when missing or stale.
-2. Starts `java -jar backend/target/paiban-backend-0.1.0-SNAPSHOT.jar` with `--spring.profiles.active=e2e`, a unique empty H2 database URL, `--server.port=<backendPort>`, and `--paiban.cors.allowed-origins=http://127.0.0.1:<frontendPort>`. On startup, Flyway runs all 67 migrations (`V1` to `V68`, with no `V14`), and `IdentityDataInitializer` seeds 25 permissions, 3 roles (`super_admin`, `admin`, `teacher`), and the bootstrap account `admin` with password `admin123` and role `super_admin`.
+2. Starts `java -jar backend/target/paiban-backend-0.1.0-SNAPSHOT.jar` with `--spring.profiles.active=e2e`, a unique empty H2 database URL, `--server.port=<backendPort>`, and `--paiban.cors.allowed-origins=http://127.0.0.1:<frontendPort>`. On startup, Flyway runs all 68 migrations (`V1` to `V69`, with no `V14`), and `IdentityDataInitializer` seeds 25 permissions, 3 roles (`super_admin`, `admin`, `teacher`), and the bootstrap account `admin` with password `admin123` and role `super_admin`.
 3. Deletes `frontend/node_modules/.vite` to prevent stale esbuild errors, then starts Vite via `node frontend/node_modules/vite/bin/vite.js --host 127.0.0.1 --port <frontendPort> --strictPort` with `PAIBAN_API_TARGET=http://127.0.0.1:<backendPort>`.
 4. Polls until all three readiness checks pass:
    - `GET http://127.0.0.1:<backendPort>/api/health` returns `200` with `{"status":"UP","application":"paiban"}`.
@@ -81,7 +81,7 @@ Built-in `<feature>` journeys:
 
 ### Running existing Playwright specs in `frontend/e2e/`
 
-The repository includes 52 Playwright specs covering drag swaps, locks, cycle plans, grade-scoped scheduling, teaching matrix, substitution approval, account audit, recycle bin, and DingTalk sync. Run any spec on isolated ports via:
+The repository includes 53 Playwright specs covering drag swaps, locks, cycle plans, grade-scoped scheduling, teaching matrix, substitution approval, account audit, recycle bin, and DingTalk sync. Run any spec on isolated ports via:
 
 ```bash
 node .agents/skills/verify-paiban/scripts/control-paiban.mjs spec e2e/draft-drag.spec.ts

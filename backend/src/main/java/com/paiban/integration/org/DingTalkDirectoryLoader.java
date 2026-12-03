@@ -22,6 +22,7 @@ import java.util.function.Supplier;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
+import org.springframework.util.StringUtils;
 
 /**
  * Walks the DingTalk department tree and returns every readable user.
@@ -84,7 +85,7 @@ public class DingTalkDirectoryLoader {
         Map<Long, DingDepartment> skipped = new LinkedHashMap<>();
         AtomicInteger failedCalls = new AtomicInteger();
 
-        DingDepartment root = new DingDepartment(ROOT_DEPARTMENT_ID, "根部门", null);
+        DingDepartment root = rootDepartment();
         discovered.put(root.id(), root);
         childrenByParent.put(root.id(), new ArrayList<>());
 
@@ -160,6 +161,19 @@ public class DingTalkDirectoryLoader {
                 new ArrayList<>(skipped.values()),
                 failedCalls.get(),
                 incompleteReason(failedCalls.get(), truncated[0]));
+    }
+
+    /** The tenant's real root name wins; a failed detail call must not abort the sync. */
+    private DingDepartment rootDepartment() {
+        try {
+            DingDepartment detail = client.getDepartment(ROOT_DEPARTMENT_ID);
+            if (detail != null && StringUtils.hasText(detail.name())) {
+                return new DingDepartment(ROOT_DEPARTMENT_ID, detail.name(), detail.parentId());
+            }
+        } catch (RuntimeException ex) {
+            // Network/protocol details stay out of the user-visible sync message.
+        }
+        return new DingDepartment(ROOT_DEPARTMENT_ID, "根部门", null);
     }
 
     private String incompleteReason(int failedDepartments, boolean truncated) {
@@ -261,10 +275,14 @@ public class DingTalkDirectoryLoader {
     }
 
     private DingUser tagWithDepartment(DingUser user, DingDepartment department) {
-        boolean leaverDepartment = department.name() != null && department.name().contains("离职");
-        List<String> departments = department.name() == null || department.name().isBlank()
-                ? user.departmentNames()
-                : List.of(department.name());
+        boolean leaverDepartment =
+                StringUtils.hasText(department.name()) && department.name().contains("离职");
+        List<String> departments = user.departmentNames();
+        List<DingUser.DepartmentRef> refs = user.departmentRefs();
+        if (StringUtils.hasText(department.name())) {
+            departments = List.of(department.name());
+            refs = List.of(new DingUser.DepartmentRef(department.id(), department.name()));
+        }
         return new DingUser(
                 user.userId(),
                 user.name(),
@@ -272,15 +290,24 @@ public class DingTalkDirectoryLoader {
                 user.email(),
                 user.jobNumber(),
                 user.active() && !leaverDepartment,
-                departments);
+                departments,
+                refs);
     }
 
-    /** Keeps the first non-null value of each field and unions the departments. */
+    /** Keeps the first non-null value of each field and unions names and department refs. */
     private static DingUser merge(DingUser first, DingUser second) {
         List<String> departments = new ArrayList<>(first.departmentNames());
         for (String name : second.departmentNames()) {
             if (!departments.contains(name)) {
                 departments.add(name);
+            }
+        }
+        List<DingUser.DepartmentRef> refs = new ArrayList<>(first.departmentRefs());
+        for (DingUser.DepartmentRef ref : second.departmentRefs()) {
+            boolean alreadySeen = refs.stream()
+                    .anyMatch(existing -> java.util.Objects.equals(existing.id(), ref.id()));
+            if (!alreadySeen) {
+                refs.add(ref);
             }
         }
         return new DingUser(
@@ -291,7 +318,8 @@ public class DingTalkDirectoryLoader {
                 first.jobNumber() != null ? first.jobNumber() : second.jobNumber(),
                 // A user listed as leaving anywhere stays inactive.
                 first.active() && second.active(),
-                departments);
+                departments,
+                refs);
     }
 
     /** One department's users plus whether the tenant refused the list mid-way. */

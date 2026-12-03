@@ -59,6 +59,17 @@
                 >
                   {{ sub.actionLabel || '前往' }} →
                 </el-button>
+                <el-button
+                  v-if="sub.dingtalkSyncRoute"
+                  link
+                  type="warning"
+                  size="small"
+                  class="subnode-link"
+                  :data-testid="`pipeline-dingtalk-sync-${sub.key}`"
+                  @click.stop="navigateDingtalkSync(sub.dingtalkSyncRoute)"
+                >
+                  前往钉钉同步 →
+                </el-button>
               </div>
               <div class="subnode-summary">{{ sub.summary }}</div>
             </div>
@@ -103,6 +114,10 @@ const emit = defineEmits<{
 
 function onSubNodeClick(stageKey: string) {
   emit('select', stageKey)
+}
+
+function navigateDingtalkSync(route: string | null | undefined) {
+  if (route) emit('navigate', route)
 }
 </script>
 

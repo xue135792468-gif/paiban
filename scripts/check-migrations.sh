@@ -9,9 +9,12 @@
 # Gaps are allowed: a parallel branch may reserve V30 while this branch uses
 # V31-V37, so only duplicates and malformed names fail.
 #
+# H2 2.3 also rejects partial indexes (`CREATE ... INDEX ... WHERE`), and that
+# failure only appears when the application starts. Reject those statements here.
+#
 # Usage: scripts/check-migrations.sh [migration-dir]
-# Exit:  0 = every migration has a unique version and a valid name
-#        1 = duplicate version or malformed filename
+# Exit:  0 = every migration has a unique version, a valid name, and no partial index
+#        1 = duplicate version, malformed filename, or a partial index H2 cannot run
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -43,6 +46,29 @@ for file in "$MIGRATION_DIR"/V*.sql; do
     failures=$((failures + 1))
   else
     seen[$version]="$name"
+  fi
+
+  # H2 2.3 has no partial indexes. A statement such as
+  #   CREATE UNIQUE INDEX uk_x ON t (a) WHERE a IS NOT NULL;
+  # passes the filename/version checks but fails when the app starts.
+  # Split the file on semicolons and inspect each statement, ignoring -- comments.
+  partial_index="$(
+    awk '
+      BEGIN { RS = ";" }
+      {
+        stmt = $0
+        gsub(/--[^\n]*/, "", stmt)
+        low = tolower(stmt)
+        if (low ~ /create[[:space:]]+(unique[[:space:]]+)?index/ \
+            && low ~ /(^|[^[:alnum:]_])where([^[:alnum:]_]|$)/) {
+          print $0
+        }
+      }
+    ' "$file"
+  )"
+  if [[ -n "$partial_index" ]]; then
+    echo "$name: partial index is not supported by H2 2.3; use a plain unique index" >&2
+    failures=$((failures + 1))
   fi
 done
 

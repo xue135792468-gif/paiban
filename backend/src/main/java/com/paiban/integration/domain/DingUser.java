@@ -7,6 +7,8 @@ import java.util.List;
  *
  * <p>{@code departmentNames} carries every department the user was found in; the
  * directory loader merges duplicates that appear in more than one branch.
+ * {@code departmentRefs} keeps the same departments with their stable ids, so two
+ * same-named sub-departments stay distinguishable in the preview and in exclusions.
  * {@code active} is false when DingTalk says the account is inactive or when the
  * user only appears in a department whose name marks leavers.
  */
@@ -17,18 +19,42 @@ public record DingUser(
         String email,
         String jobNumber,
         boolean active,
-        List<String> departmentNames) {
+        List<String> departmentNames,
+        List<DepartmentRef> departmentRefs) {
+
+    public record DepartmentRef(Long id, String name) {}
 
     /** Event payloads and callers that do not care about departments use this shape. */
     public DingUser(String userId, String name, String mobile, String email, String jobNumber) {
-        this(userId, name, mobile, email, jobNumber, true, List.of());
+        this(userId, name, mobile, email, jobNumber, true, List.of(), List.of());
+    }
+
+    /** Existing seven-argument callers keep compiling; refs are only known to the loader. */
+    public DingUser(
+            String userId,
+            String name,
+            String mobile,
+            String email,
+            String jobNumber,
+            boolean active,
+            List<String> departmentNames) {
+        this(userId, name, mobile, email, jobNumber, active, departmentNames, List.of());
     }
 
     public DingUser {
         departmentNames = departmentNames == null ? List.of() : List.copyOf(departmentNames);
+        departmentRefs = departmentRefs == null ? List.of() : List.copyOf(departmentRefs);
     }
 
     public String primaryDepartmentName() {
         return departmentNames.isEmpty() ? null : departmentNames.get(0);
+    }
+
+    public Long primaryDepartmentId() {
+        return departmentRefs.stream()
+                .map(DepartmentRef::id)
+                .filter(id -> id != null)
+                .findFirst()
+                .orElse(null);
     }
 }

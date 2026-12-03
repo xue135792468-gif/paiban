@@ -1,0 +1,14 @@
+# metadata-only log digest; the raw log stays local and is never archived
+# no log text is stored here, only counts and hashes
+LOG_RAW=.runtime/verification/dingtalk-dual-directory-sync-r3/verify.log
+LOG_BYTES=1633826
+LOG_SHA256=a8f0ee822c5a69f527111c9976d074f3fd437bc19a5fccde246d12aa250fe5bc
+LOG_LINES_TOTAL=9705
+LOG_EMPTY=0
+LOG_LINES_WITH_BUILD_FAILURE=0
+LOG_LINES_WITH_TESTS_RUN=188
+LOG_LINES_WITH_ERROR=22
+LOG_LINES_WITH_VERIFY_OK=1
+LOG_LINES_WITH_SKIPPED=189
+POSTGRES_CONTAINER_SIGNAL=skipped-no-docker
+LOG_EXCERPT=redacted-by-design

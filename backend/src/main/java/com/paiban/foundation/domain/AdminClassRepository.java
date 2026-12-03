@@ -15,6 +15,8 @@ public interface AdminClassRepository extends JpaRepository<AdminClass, Long> {
 
     Optional<AdminClass> findBySemesterIdAndName(Long semesterId, String name);
 
+    Optional<AdminClass> findBySemesterIdAndDingtalkDeptId(Long semesterId, Long dingtalkDeptId);
+
     boolean existsBySemesterIdAndName(Long semesterId, String name);
 
     long countBySemesterId(Long semesterId);

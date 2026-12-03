@@ -46,6 +46,7 @@ export interface PipelineSubNodeDto {
   summary: string
   actionLabel?: string | null
   actionRoute?: string | null
+  dingtalkSyncRoute?: string | null
 }
 
 export interface PipelineStageDto {

@@ -33,7 +33,22 @@ public record DingTalkSyncPlan(
             String matchedTeacherName,
             List<FieldChange> fills,
             List<FieldChange> conflicts,
-            List<TeacherCandidate> candidates) {
+            List<TeacherCandidate> candidates,
+            DingTalkTeacherMatcher.MatchBasis matchBasis) {
+
+        /** Existing callers build items without a key basis; only MERGE rows carry one. */
+        public Item(
+                DingUser user,
+                Category category,
+                String reason,
+                Long matchedTeacherId,
+                String matchedTeacherName,
+                List<FieldChange> fills,
+                List<FieldChange> conflicts,
+                List<TeacherCandidate> candidates) {
+            this(user, category, reason, matchedTeacherId, matchedTeacherName,
+                    fills, conflicts, candidates, null);
+        }
 
         public Item {
             fills = fills == null ? List.of() : List.copyOf(fills);
