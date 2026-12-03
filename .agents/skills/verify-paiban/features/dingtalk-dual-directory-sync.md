@@ -40,6 +40,7 @@ Preconditions:
 ## Gotchas
 
 - The seed controller is annotated `@ConditionalOnProperty(fake=true, e2e-seed=true)`, so it is absent from production and from ordinary `test`-profile contexts; never describe this fake-backed journey as a live DingTalk tenant test.
+- Real home-school API contract, which the fake client does not enforce: `/topapi/edu/dept/list` caps `page_size` at 30 and omits `super_id` for the root (passing 0 returns errcode 200003); items come back under `result.details`. `/topapi/edu/user/list` requires `class_id` and `role` (student/teacher), caps `page_size` at 30, returns `result.details`, and marks the head teacher with `is_adviser="1"`. `HttpDingTalkClientTest` pins these requests; a real tenant is still the only proof they work end to end.
 - The shared Playwright database can contain 将停用 candidates from earlier specs. Always read `deactivations` from the preview response and uncheck every checkbox; otherwise confirming opens the extra warning dialog.
 - The spec calls `clear-users` before seeding so it never imports the fake default 张三/李四; `finally` calls `reset`, restoring them for `dingtalk-sync.spec`. Do not let this journey import those two.
 - `dingtalk-merge-all` only affects suspected rows with exactly one local candidate. Multi-candidate rows intentionally stay 本次跳过, and the server also rejects a MERGE decision whose `teacherId` is not one of that user's same-name candidates.
