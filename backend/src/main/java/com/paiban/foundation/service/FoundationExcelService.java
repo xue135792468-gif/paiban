@@ -69,7 +69,7 @@ public class FoundationExcelService {
 
     private List<String> exportHeaders(String entity) {
         return switch (entity) {
-            case "teachers" -> List.of("姓名", "工号", "手机号", "邮箱", "学科", "状态");
+            case "teachers" -> List.of("姓名", "工号", "手机号", "邮箱", "学科", "职位", "人员类型", "状态");
             case "courses" -> List.of("课程名称", "学科", "是否允许连堂", "颜色", "周课时数");
             case "grades" -> List.of("年级名称", "排序");
             case "classes" -> List.of("年级名称", "班级名称", "班主任姓名", "学生人数");
@@ -102,6 +102,8 @@ public class FoundationExcelService {
                 teacher.phone(),
                 teacher.email(),
                 teacher.subject(),
+                teacher.position(),
+                "ADMIN".equals(teacher.staffType()) ? "行政" : "教师",
                 teacher.active() ? "启用" : "停用");
     }
 
@@ -148,6 +150,8 @@ public class FoundationExcelService {
             case "teachers:手机号" -> "13800000000";
             case "teachers:邮箱" -> "zhang@example.com";
             case "teachers:学科" -> "数学";
+            case "teachers:职位" -> "数学教师";
+            case "teachers:人员类型" -> "教师";
             case "courses:课程名称" -> "数学";
             case "courses:学科" -> "数学";
             case "courses:是否允许连堂" -> "是";

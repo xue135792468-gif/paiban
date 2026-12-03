@@ -88,6 +88,39 @@ class DingTalkIntegrationTest extends ApiIntegrationTest {
     }
 
     @Test
+    void syncImportsPositionsAndKeepsAdministrativeStaffOutOfTeacherOptions() {
+        String token = adminToken();
+        configure(token, true);
+        fakeDingTalk.clearDirectory().addDepartment(2, "全校教职工", 1);
+        fakeDingTalk.addUser(2, new DingUser(
+                "dd-pos-1", "职位教师甲", "13800000111", null, "EMP111",
+                "语文教师", true, List.of(), List.of()));
+        fakeDingTalk.addUser(2, new DingUser(
+                "dd-pos-2", "职位行政乙", "13800000112", null, "EMP112",
+                "教务主任", true, List.of(), List.of()));
+
+        as(token).when().post("/api/integrations/dingtalk/sync")
+                .then().statusCode(200)
+                .body("created", equalTo(2));
+
+        Map<String, Object> teaching = teachers(token).stream()
+                .filter(teacher -> "职位教师甲".equals(teacher.get("name")))
+                .findFirst().orElseThrow();
+        assertThat(teaching.get("position")).isEqualTo("语文教师");
+        assertThat(teaching.get("staffType")).isEqualTo("TEACHER");
+
+        Map<String, Object> admin = teachers(token).stream()
+                .filter(teacher -> "职位行政乙".equals(teacher.get("name")))
+                .findFirst().orElseThrow();
+        assertThat(admin.get("position")).isEqualTo("教务主任");
+        assertThat(admin.get("staffType")).isEqualTo("ADMIN");
+
+        List<String> optionNames = as(token).when().get("/api/teachers/options")
+                .then().statusCode(200).extract().jsonPath().getList("name");
+        assertThat(optionNames).contains("职位教师甲").doesNotContain("职位行政乙");
+    }
+
+    @Test
     void dingtalkLoginReusesAnExistingLinkedPasswordAccount() {
         String token = adminToken();
         configure(token, true);

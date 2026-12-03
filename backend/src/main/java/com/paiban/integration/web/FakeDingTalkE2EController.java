@@ -66,7 +66,8 @@ public class FakeDingTalkE2EController {
                 ? FakeDingTalkClient.ROOT_DEPARTMENT_ID
                 : request.departmentId();
         fakeDingTalk.addUser(departmentId, new DingUser(
-                request.userId(), request.name(), request.mobile(), null, request.jobNumber()));
+                request.userId(), request.name(), request.mobile(), null, request.jobNumber(),
+                request.title(), true, List.of(), List.of()));
         return OK;
     }
 
@@ -112,7 +113,7 @@ public class FakeDingTalkE2EController {
     }
 
     public record AddUserRequest(
-            Long departmentId, String userId, String name, String mobile, String jobNumber) {}
+            Long departmentId, String userId, String name, String mobile, String jobNumber, String title) {}
 
     public record HomeSchoolSeedRequest(
             List<DepartmentSeed> departments, List<RosterSeed> rosters) {}

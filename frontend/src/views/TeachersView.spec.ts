@@ -15,6 +15,8 @@ const teachers = [
     employeeNo: 'T1',
     active: true,
     subject: '数学',
+    position: '数学教师',
+    staffType: 'TEACHER',
     dingtalkUserId: 'dd-wang-7',
     bindingStatus: 'dingtalk',
   },
@@ -24,6 +26,8 @@ const teachers = [
     employeeNo: 'T2',
     active: true,
     subject: '语文',
+    position: '教务主任',
+    staffType: 'ADMIN',
     bindingStatus: 'none',
   },
 ]
@@ -66,6 +70,14 @@ function groupFilter(wrapper: VueWrapper) {
     .findAllComponents({ name: 'ElSelect' })
     .find((component) => component.attributes('data-testid') === 'teacher-group-filter')
   if (!found) throw new Error('group filter not found')
+  return found
+}
+
+function staffTypeFilter(wrapper: VueWrapper) {
+  const found = wrapper
+    .findAllComponents({ name: 'ElSelect' })
+    .find((component) => component.attributes('data-testid') === 'teacher-staff-type-filter')
+  if (!found) throw new Error('staff type filter not found')
   return found
 }
 
@@ -152,6 +164,46 @@ describe('TeachersView: teacher group suffix and filter', () => {
 
     expect(wrapper.text()).toContain('王老师')
     expect(wrapper.text()).not.toContain('李老师')
+    wrapper.unmount()
+  })
+})
+
+describe('TeachersView: 职位与人员类型', () => {
+  it('shows the synced position and the administrative tag', async () => {
+    const wrapper = await mountView()
+
+    expect(wrapper.text()).toContain('教务主任')
+    expect(wrapper.get('[data-testid="teacher-staff-type-8"]').text()).toBe('行政')
+    expect(wrapper.get('[data-testid="teacher-staff-type-7"]').text()).toBe('教师')
+    wrapper.unmount()
+  })
+
+  it('filters the list down to administrative staff', async () => {
+    const wrapper = await mountView()
+    staffTypeFilter(wrapper).vm.$emit('update:modelValue', 'ADMIN')
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('李老师')
+    expect(wrapper.text()).not.toContain('王老师')
+    wrapper.unmount()
+  })
+
+  it('submits position and staff type when editing', async () => {
+    let capturedPutPayload: Record<string, unknown> | undefined
+    httpMock.put.mockImplementation((_url: string, payload: Record<string, unknown>) => {
+      capturedPutPayload = payload
+      return Promise.resolve({ data: {} })
+    })
+
+    const wrapper = await mountView()
+    const edits = wrapper.findAll('button').filter((button) => button.text() === '编辑')
+    await edits[1].trigger('click')
+    await flushPromises()
+    await wrapper.findAll('button').find((button) => button.text() === '保存')!.trigger('click')
+    await flushPromises()
+
+    expect(capturedPutPayload?.position).toBe('教务主任')
+    expect(capturedPutPayload?.staffType).toBe('ADMIN')
     wrapper.unmount()
   })
 })

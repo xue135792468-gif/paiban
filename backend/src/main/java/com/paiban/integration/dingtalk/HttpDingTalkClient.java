@@ -211,7 +211,10 @@ public class HttpDingTalkClient implements DingTalkClient {
                     // Email enrichment remains deferred.
                     null,
                     string(user.get("job_number")),
+                    // 职位是自由文本；是否算行政岗位由 AdminPositionClassifier 判定。
+                    string(user.get("title")),
                     isActive(user.get("active")),
+                    List.of(),
                     List.of()));
         }
         if (!(resultMap.get("has_more") instanceof Boolean hasMore)) {

@@ -22,8 +22,22 @@
     </div>
 
     <el-card shadow="never">
-      <div v-if="groups.length > 0" class="group-filter-row">
-        <el-select v-model="filterGroupId" class="group-filter" data-testid="teacher-group-filter">
+      <div class="group-filter-row">
+        <el-select
+          v-model="filterStaffType"
+          class="group-filter"
+          data-testid="teacher-staff-type-filter"
+        >
+          <el-option label="全部人员" value="all" />
+          <el-option label="任课教师" value="TEACHER" />
+          <el-option label="行政人员" value="ADMIN" />
+        </el-select>
+        <el-select
+          v-if="groups.length > 0"
+          v-model="filterGroupId"
+          class="group-filter"
+          data-testid="teacher-group-filter"
+        >
           <el-option label="全部分组" value="all" />
           <el-option v-for="group in groups" :key="group.id" :label="group.name" :value="group.id" />
         </el-select>
@@ -64,6 +78,19 @@
         <el-table-column prop="subject" label="任教学科" min-width="92">
           <template #default="{ row }">
             <span>{{ row.subject || '—' }}</span>
+          </template>
+        </el-table-column>
+        <el-table-column label="职位" min-width="140" show-overflow-tooltip>
+          <template #default="{ row }">
+            <span>{{ row.position || '—' }}</span>
+            <el-tag
+              :type="row.staffType === 'ADMIN' ? 'warning' : 'info'"
+              size="small"
+              class="staff-tag"
+              :data-testid="`teacher-staff-type-${row.id}`"
+            >
+              {{ row.staffType === 'ADMIN' ? '行政' : '教师' }}
+            </el-tag>
           </template>
         </el-table-column>
         <el-table-column prop="phone" label="联系电话" min-width="120">
@@ -120,6 +147,19 @@
         </el-form-item>
         <el-form-item label="任教学科" prop="subject">
           <el-input v-model="form.subject" placeholder="如：数学、语文、英语（选填）" />
+        </el-form-item>
+        <el-form-item label="职位" prop="position">
+          <el-input
+            v-model="form.position"
+            data-testid="teacher-position"
+            placeholder="钉钉同步的职位，如：教务主任（选填）"
+          />
+        </el-form-item>
+        <el-form-item label="人员类型" prop="staffType">
+          <el-select v-model="form.staffType" data-testid="teacher-staff-type" style="width: 100%">
+            <el-option label="任课教师（进入排课候选）" value="TEACHER" />
+            <el-option label="行政人员（不进排课候选）" value="ADMIN" />
+          </el-select>
         </el-form-item>
         <el-form-item label="联系电话" prop="phone">
           <el-input v-model="form.phone" placeholder="请输入联系电话（选填）" />
@@ -188,6 +228,8 @@ interface Teacher {
   phone?: string | null
   email?: string | null
   subject?: string | null
+  position?: string | null
+  staffType?: 'TEACHER' | 'ADMIN' | null
   active: boolean
   placeholder?: boolean
   dingtalkUserId?: string | null
@@ -206,19 +248,26 @@ const editingId = ref<number | null>(null)
 const formRef = ref<FormInstance>()
 const groups = ref<RuleGroup[]>([])
 const filterGroupId = ref<number | 'all'>('all')
+const filterStaffType = ref<'all' | 'TEACHER' | 'ADMIN'>('all')
 
 const filteredTeachers = computed(() => {
+  const rows =
+    filterStaffType.value === 'all'
+      ? teachers.value
+      : teachers.value.filter(
+          (teacher) => (teacher.staffType ?? 'TEACHER') === filterStaffType.value,
+        )
   if (filterGroupId.value === 'all') {
-    return teachers.value
+    return rows
   }
   const group = groups.value.find((item) => item.id === filterGroupId.value)
   if (!group) {
-    return teachers.value
+    return rows
   }
   const memberIds = new Set(
     group.members.filter((member) => member.kind === 'TEACHER').map((member) => member.objectId),
   )
-  return teachers.value.filter((teacher) => memberIds.has(teacher.id))
+  return rows.filter((teacher) => memberIds.has(teacher.id))
 })
 
 /** 「教导主任」/「教导主任、数学组」 for the name column. */
@@ -240,6 +289,8 @@ const defaultForm = {
   phone: '',
   email: '',
   subject: '',
+  position: '',
+  staffType: 'TEACHER' as 'TEACHER' | 'ADMIN',
   active: true,
   placeholder: false,
   dingtalkUserId: '',
@@ -283,6 +334,8 @@ function openEdit(row: Teacher) {
     phone: row.phone ?? '',
     email: row.email ?? '',
     subject: row.subject ?? '',
+    position: row.position ?? '',
+    staffType: row.staffType === 'ADMIN' ? 'ADMIN' : 'TEACHER',
     active: row.active ?? true,
     placeholder: Boolean(row.placeholder),
     dingtalkUserId: row.dingtalkUserId ?? '',
@@ -303,6 +356,8 @@ async function submit() {
       phone: form.phone.trim() || null,
       email: form.email.trim() || null,
       subject: form.subject.trim() || null,
+      position: form.position.trim() || null,
+      staffType: form.staffType,
       active: form.active,
     }
     if (editingId.value != null && editingWasPlaceholder.value) {
@@ -394,6 +449,9 @@ onMounted(async () => {
   display: flex;
   flex-wrap: wrap;
   gap: 4px;
+}
+.staff-tag {
+  margin-left: 6px;
 }
 .status-tag {
   white-space: nowrap;

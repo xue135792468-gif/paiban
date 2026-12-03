@@ -14,6 +14,9 @@ public interface TeacherRepository extends JpaRepository<Teacher, Long> {
     /** Dropdown options: deleted and disabled teachers are both hidden. */
     List<Teacher> findAllByDeletedAtIsNullAndActiveTrueOrderByNameAsc();
 
+    /** Dropdown options for one staff type: only teaching staff are schedulable. */
+    List<Teacher> findAllByDeletedAtIsNullAndActiveTrueAndStaffTypeOrderByNameAsc(StaffType staffType);
+
     List<Teacher> findByName(String name);
 
     Optional<Teacher> findByEmployeeNo(String employeeNo);

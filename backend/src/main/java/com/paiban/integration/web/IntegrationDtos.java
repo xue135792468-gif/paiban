@@ -19,7 +19,7 @@ public final class IntegrationDtos {
     public record DingTalkTestNotificationResponse(boolean success, String message) {}
 
     public record DingTalkEventRequest(String type, String userId, String name, String mobile,
-                                       String email, String jobNumber) {}
+                                       String email, String jobNumber, String title) {}
 
     public record DingTalkLoginRequest(@NotBlank(message = "authCode 不能为空") String authCode) {}
 }
