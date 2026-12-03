@@ -119,6 +119,19 @@
               </template>
             </el-table-column>
             <el-table-column prop="name" label="姓名" width="120" />
+            <el-table-column label="职位" width="136" show-overflow-tooltip>
+              <template #default="{ row }">
+                <span>{{ row.position || '—' }}</span>
+                <el-tag
+                  v-if="row.staffType === 'ADMIN'"
+                  size="small"
+                  type="warning"
+                  class="staff-tag"
+                >
+                  行政
+                </el-tag>
+              </template>
+            </el-table-column>
             <el-table-column label="工号 / 手机" width="190">
               <template #default="{ row }">
                 <div>{{ row.employeeNo || '—' }}</div>
@@ -477,6 +490,9 @@ function candidateLabel(candidate: SyncCandidate): string {
 .muted {
   color: var(--paiban-muted);
   font-size: 12px;
+}
+.staff-tag {
+  margin-left: 6px;
 }
 .fills {
   color: var(--el-color-success);

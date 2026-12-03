@@ -2,6 +2,7 @@ package com.paiban.integration.org;
 
 import com.paiban.common.settings.SettingsService;
 import com.paiban.common.web.ApiException;
+import com.paiban.foundation.domain.AdminPositionClassifier;
 import com.paiban.foundation.domain.Teacher;
 import com.paiban.foundation.domain.TeacherRepository;
 import com.paiban.foundation.service.FoundationService;
@@ -334,6 +335,11 @@ public class DingTalkOrgDataProvider implements OrgDataProvider {
         setIfPresent(user.jobNumber(), teacher::setEmployeeNo);
         setIfPresent(user.mobile(), teacher::setPhone);
         setIfPresent(user.email(), teacher::setEmail);
+        // 事件是钉钉侧的实时变更，职位直接跟随；人员类型按同一套关键词重新判定。
+        if (org.springframework.util.StringUtils.hasText(user.title())) {
+            teacher.setPosition(user.title());
+            teacher.setStaffType(AdminPositionClassifier.classify(user.title()));
+        }
         // 只在还没有绑定时补上；已有的非空 UID 绝不被事件改绑成另一个身份
         // （按工号/手机命中的档案可能属于同名的另一个人）。
         if (!org.springframework.util.StringUtils.hasText(teacher.getDingtalkUserId())) {

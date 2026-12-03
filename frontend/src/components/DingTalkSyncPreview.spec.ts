@@ -275,6 +275,8 @@ function syncItem(overrides: Partial<SyncItem> = {}): SyncItem {
     name: '王老师',
     employeeNo: null,
     phone: null,
+    position: null,
+    staffType: 'TEACHER',
     departments: ['高一年级'],
     departmentIds: [10],
     active: true,
@@ -394,6 +396,29 @@ describe('DingTalkSyncPreview: 匹配依据与批量合并防误操作', () => {
 
     expect(wrapper.text()).not.toContain('全部合并同名教师')
     expect(wrapper.text()).toContain('多候选同名需逐条选择')
+    wrapper.unmount()
+  })
+})
+
+describe('DingTalkSyncPreview: 职位同步', () => {
+  it('shows the position and marks administrative positions', async () => {
+    const wrapper = mount(DingTalkSyncPreview, {
+      props: {
+        preview: previewWith([
+          syncItem({
+            position: '教务主任',
+            staffType: 'ADMIN',
+            reason: '新增教师（行政人员）',
+          }),
+        ]),
+        confirming: false,
+      },
+      global: { plugins: [ElementPlus] },
+    })
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('教务主任')
+    expect(wrapper.get('.staff-tag').text()).toBe('行政')
     wrapper.unmount()
   })
 })

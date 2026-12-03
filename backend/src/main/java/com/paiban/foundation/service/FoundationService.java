@@ -5,12 +5,14 @@ import com.paiban.common.event.SchoolDataWriteLock;
 import com.paiban.common.web.ApiException;
 import com.paiban.foundation.domain.AdminClass;
 import com.paiban.foundation.domain.AdminClassRepository;
+import com.paiban.foundation.domain.AdminPositionClassifier;
 import com.paiban.foundation.domain.AuditLog;
 import com.paiban.foundation.domain.AuditLogRepository;
 import com.paiban.foundation.domain.Course;
 import com.paiban.foundation.domain.CourseRepository;
 import com.paiban.foundation.domain.Grade;
 import com.paiban.foundation.domain.GradeRepository;
+import com.paiban.foundation.domain.StaffType;
 import com.paiban.foundation.domain.Teacher;
 import com.paiban.foundation.domain.TeacherRepository;
 import com.paiban.foundation.domain.TeachingClass;
@@ -29,12 +31,14 @@ import com.paiban.identity.service.DingTalkBindingPolicy;
 import jakarta.persistence.EntityManager;
 import java.time.Instant;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.util.StringUtils;
 
 @Service
 public class FoundationService {
@@ -85,10 +89,11 @@ public class FoundationService {
         return teachers.findAllByDeletedAtIsNullOrderByNameAsc().stream().map(this::toDto).toList();
     }
 
-    /** Dropdown options: deleted and disabled teachers are both hidden. */
+    /** Dropdown options: deleted, disabled and administrative staff are all hidden. */
     @Transactional(readOnly = true)
     public List<TeacherDto> listTeacherOptions() {
-        return teachers.findAllByDeletedAtIsNullAndActiveTrueOrderByNameAsc().stream()
+        return teachers.findAllByDeletedAtIsNullAndActiveTrueAndStaffTypeOrderByNameAsc(StaffType.TEACHER)
+                .stream()
                 .map(this::toDto)
                 .toList();
     }
@@ -131,6 +136,17 @@ public class FoundationService {
         teacher.setPhone(blankToNull(request.phone()));
         teacher.setEmail(blankToNull(request.email()));
         teacher.setSubject(blankToNull(request.subject()));
+        // 职位按「传了才改」处理：老前端/旧导入不传这个字段，现有职位不被清空。
+        if (request.position() != null) {
+            teacher.setPosition(blankToNull(request.position()));
+            if (!StringUtils.hasText(request.staffType())) {
+                teacher.setStaffType(AdminPositionClassifier.classify(teacher.getPosition()));
+            }
+        }
+        StaffType staffType = parseStaffType(request.staffType());
+        if (staffType != null) {
+            teacher.setStaffType(staffType);
+        }
         // Binding ids are optional on update: an omitted value leaves the existing binding
         // intact (the teacher edit dialog does not always carry them), a blank clears it.
         if (request.dingtalkUserId() != null) {
@@ -411,11 +427,24 @@ public class FoundationService {
         return value == null || value.isBlank() ? null : value.trim();
     }
 
+    private static StaffType parseStaffType(String value) {
+        if (!StringUtils.hasText(value)) {
+            return null;
+        }
+        try {
+            return StaffType.valueOf(value.trim().toUpperCase(Locale.ROOT));
+        } catch (IllegalArgumentException ex) {
+            throw ApiException.badRequest("人员类型只能是 TEACHER 或 ADMIN");
+        }
+    }
+
     private TeacherDto toDto(Teacher teacher) {
         return new TeacherDto(
                 teacher.getId(), teacher.getName(), teacher.getEmployeeNo(), teacher.getPhone(),
-                teacher.getEmail(), teacher.getSubject(), teacher.isActive(),
-                teacher.getDingtalkUserId(), bindingStatus(teacher), teacher.isPlaceholder());
+                teacher.getEmail(), teacher.getSubject(), teacher.getPosition(),
+                teacher.getStaffType() == null ? StaffType.TEACHER.name() : teacher.getStaffType().name(),
+                teacher.isActive(), teacher.getDingtalkUserId(), bindingStatus(teacher),
+                teacher.isPlaceholder());
     }
 
     private static String bindingStatus(Teacher teacher) {

@@ -156,6 +156,22 @@ class HttpDingTalkClientTest {
     }
 
     @Test
+    void keepsThePositionTitleVerbatim() {
+        expectToken();
+        server.expect(requestTo(containsString("/topapi/v2/user/list")))
+                .andRespond(withSuccess(
+                        """
+                        {"errcode":0,"result":{"list":[{"userid":"u-1","name":"王主任","title":"教务主任","job_number":"EMP1","active":true}],"has_more":false}}""",
+                        MediaType.APPLICATION_JSON));
+
+        DingUserPage page = client().listUsers(1, 0, 100);
+
+        assertThat(page.users()).singleElement()
+                .satisfies(user -> assertThat(user.title()).isEqualTo("教务主任"));
+        server.verify();
+    }
+
+    @Test
     void wellFormedEmptyPagesStayValid() {
         expectToken();
         server.expect(requestTo(containsString("/topapi/v2/department/listsub")))

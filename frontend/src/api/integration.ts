@@ -52,6 +52,8 @@ export interface SyncItem {
   name: string
   employeeNo: string | null
   phone: string | null
+  position?: string | null
+  staffType?: 'TEACHER' | 'ADMIN' | null
   departments: string[]
   departmentIds?: number[]
   departmentRefs?: SyncDepartmentRef[]

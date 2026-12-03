@@ -11,6 +11,10 @@ import java.util.List;
  * same-named sub-departments stay distinguishable in the preview and in exclusions.
  * {@code active} is false when DingTalk says the account is inactive or when the
  * user only appears in a department whose name marks leavers.
+ *
+ * <p>{@code title} is the vendor's free-text 职位 (for example 「教务主任」 or
+ * 「语文教师」). It is kept verbatim; whether it means an administrative post is
+ * decided by {@code AdminPositionClassifier}, not by this record.
  */
 public record DingUser(
         String userId,
@@ -18,6 +22,7 @@ public record DingUser(
         String mobile,
         String email,
         String jobNumber,
+        String title,
         boolean active,
         List<String> departmentNames,
         List<DepartmentRef> departmentRefs) {
@@ -26,7 +31,7 @@ public record DingUser(
 
     /** Event payloads and callers that do not care about departments use this shape. */
     public DingUser(String userId, String name, String mobile, String email, String jobNumber) {
-        this(userId, name, mobile, email, jobNumber, true, List.of(), List.of());
+        this(userId, name, mobile, email, jobNumber, null, true, List.of(), List.of());
     }
 
     /** Existing seven-argument callers keep compiling; refs are only known to the loader. */
@@ -38,7 +43,20 @@ public record DingUser(
             String jobNumber,
             boolean active,
             List<String> departmentNames) {
-        this(userId, name, mobile, email, jobNumber, active, departmentNames, List.of());
+        this(userId, name, mobile, email, jobNumber, null, active, departmentNames, List.of());
+    }
+
+    /** Callers that know departments but not the title (older tests and fixtures). */
+    public DingUser(
+            String userId,
+            String name,
+            String mobile,
+            String email,
+            String jobNumber,
+            boolean active,
+            List<String> departmentNames,
+            List<DepartmentRef> departmentRefs) {
+        this(userId, name, mobile, email, jobNumber, null, active, departmentNames, departmentRefs);
     }
 
     public DingUser {

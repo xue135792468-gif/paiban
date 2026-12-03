@@ -389,6 +389,28 @@ class DingTalkSyncPlannerTest {
                 .isEqualTo(DingTalkMergeRules.DINGTALK_USER_ID));
     }
 
+    @Test
+    void marksAdministrativePositionsInTheCreateReason() {
+        DingUser admin = new DingUser(
+                "dd-9", "周主任", null, null, "EMP9", "教务主任", true, List.of("全校教职工"), List.of());
+
+        Item item = planner.plan(directory(admin), none()).items().get(0);
+
+        assertThat(item.category()).isEqualTo(Category.CREATE);
+        assertThat(item.reason()).isEqualTo("新增教师（行政人员）");
+    }
+
+    @Test
+    void keepsSubjectTitlesAsOrdinaryTeachers() {
+        DingUser subjectTeacher = new DingUser(
+                "dd-8", "王老师", null, null, "EMP8", "语文教师", true, List.of("全校教职工"), List.of());
+
+        Item item = planner.plan(directory(subjectTeacher), none()).items().get(0);
+
+        assertThat(item.category()).isEqualTo(Category.CREATE);
+        assertThat(item.reason()).isEqualTo("新增教师");
+    }
+
     private DingTalkDirectory directory(DingUser... users) {
         return new DingTalkDirectory(
                 List.of(users),

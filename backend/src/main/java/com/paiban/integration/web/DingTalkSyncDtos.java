@@ -1,5 +1,7 @@
 package com.paiban.integration.web;
 
+import com.paiban.foundation.domain.AdminPositionClassifier;
+import com.paiban.integration.org.DingTalkMergeRules;
 import com.paiban.integration.org.DingTalkSyncPlan;
 import com.paiban.integration.org.DingTalkSyncPlan.Category;
 import com.paiban.integration.org.DingTalkSyncPlan.FieldChange;
@@ -52,6 +54,8 @@ public final class DingTalkSyncDtos {
             String name,
             String employeeNo,
             String phone,
+            String position,
+            String staffType,
             List<String> departments,
             List<Long> departmentIds,
             List<DepartmentRefDto> departmentRefs,
@@ -153,6 +157,19 @@ public final class DingTalkSyncDtos {
         return department == null || department.isBlank() ? "未分组" : department;
     }
 
+    /**
+     * 只标出「这次会变成行政人员」的行，避免把已有职位冲突的 MERGE 行误标成行政。
+     * CREATE 行按远程职位判定，MERGE 行看补齐项里是否包含人员类型。
+     */
+    private static String staffType(Item item) {
+        if (item.category() == Category.CREATE) {
+            return AdminPositionClassifier.isAdminPosition(item.user().title()) ? "ADMIN" : null;
+        }
+        boolean upgrades = item.fills().stream()
+                .anyMatch(change -> DingTalkMergeRules.STAFF_TYPE.equals(change.field()));
+        return upgrades ? "ADMIN" : null;
+    }
+
     private static SyncItemDto item(Item item) {
         DingUser user = item.user();
         return new SyncItemDto(
@@ -160,6 +177,8 @@ public final class DingTalkSyncDtos {
                 user.name(),
                 user.jobNumber(),
                 user.mobile(),
+                user.title(),
+                staffType(item),
                 user.departmentNames(),
                 user.departmentRefs().stream()
                         .map(DingUser.DepartmentRef::id)
