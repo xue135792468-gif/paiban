@@ -8,6 +8,7 @@ import com.paiban.integration.domain.DingUser;
 import com.paiban.integration.domain.HomeSchoolDeptType;
 import java.util.ArrayList;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
@@ -38,7 +39,7 @@ public class HttpDingTalkClient implements DingTalkClient {
     private static final Logger log = LoggerFactory.getLogger(HttpDingTalkClient.class);
     private static final String API = "https://api.dingtalk.com";
     private static final String OAPI = "https://oapi.dingtalk.com";
-    private static final int HOME_SCHOOL_PAGE_SIZE = 100;
+    private static final int HOME_SCHOOL_PAGE_SIZE = 30;
     /** 家校接口的防御性上限：租户配置异常时绝不允许无限翻页。 */
     private static final int HOME_SCHOOL_MAX_PAGES = 100;
 
@@ -230,19 +231,19 @@ public class HttpDingTalkClient implements DingTalkClient {
 
     @Override
     public List<DingHomeSchoolDept> listHomeSchoolDepartments(Long superId) {
-        long requestSuperId = superId == null ? 0L : superId;
-        String action = "读取家校通讯录部门 (super_id=" + requestSuperId + ")";
+        String action = "读取家校通讯录部门 (super_id=" + (superId == null ? "root" : superId) + ")";
         List<DingHomeSchoolDept> departments = new ArrayList<>();
         Set<Long> seenDeptIds = new HashSet<>();
         int pageNo = 1;
         while (pageNo <= HOME_SCHOOL_MAX_PAGES) {
-            Map<?, ?> result = homeSchoolResult(
-                    "/topapi/edu/dept/list",
-                    Map.of(
-                            "super_id", requestSuperId,
-                            "page_no", pageNo,
-                            "page_size", HOME_SCHOOL_PAGE_SIZE),
-                    action);
+            Map<String, Object> body = new LinkedHashMap<>();
+            if (superId != null) {
+                // 根部门不传 super_id；传 0 会被钉钉判为非法部门。
+                body.put("super_id", superId);
+            }
+            body.put("page_no", pageNo);
+            body.put("page_size", HOME_SCHOOL_PAGE_SIZE);
+            Map<?, ?> result = homeSchoolResult("/topapi/edu/dept/list", body, action);
             int before = departments.size();
             for (Object item : homeSchoolItems(result, "dept_list", action)) {
                 if (!(item instanceof Map<?, ?> dept) || !(dept.get("dept_id") instanceof Number id)) {
@@ -273,53 +274,59 @@ public class HttpDingTalkClient implements DingTalkClient {
 
     @Override
     public DingHomeSchoolClassRoster getHomeSchoolClassRoster(long classDeptId) {
-        String action = "读取家校通讯录班级成员 (dept_id=" + classDeptId + ")";
-        Set<String> seenMembers = new HashSet<>();
+        String action = "读取家校通讯录班级成员 (class_id=" + classDeptId + ")";
         Set<String> students = new LinkedHashSet<>();
         Set<String> teachers = new LinkedHashSet<>();
         Set<String> headTeachers = new LinkedHashSet<>();
+        collectHomeSchoolUsers(classDeptId, "student", action, students, null);
+        collectHomeSchoolUsers(classDeptId, "teacher", action, teachers, headTeachers);
+        if (headTeachers.isEmpty() && teachers.size() == 1) {
+            // 只有一个老师且学校没显式标记班主任：把他作为唯一候选。
+            headTeachers.add(teachers.iterator().next());
+        }
+        return new DingHomeSchoolClassRoster(
+                classDeptId, students.size(), List.copyOf(headTeachers));
+    }
+
+    /**
+     * 家校人员列表按角色分页查询：同一个班级要分别查 student 与 teacher，
+     * 接口不接受 dept_id，也不返回混合角色。
+     */
+    private void collectHomeSchoolUsers(
+            long classDeptId,
+            String role,
+            String action,
+            Set<String> userIds,
+            Set<String> headTeachers) {
+        String roleAction = action + " role=" + role;
         int pageNo = 1;
         while (pageNo <= HOME_SCHOOL_MAX_PAGES) {
-            Map<?, ?> result = homeSchoolResult(
-                    "/topapi/edu/user/list",
-                    Map.of(
-                            "dept_id", classDeptId,
-                            "page_no", pageNo,
-                            "page_size", HOME_SCHOOL_PAGE_SIZE),
-                    action);
-            int before = seenMembers.size();
-            for (Object item : homeSchoolItems(result, "user_list", action)) {
+            Map<String, Object> body = new LinkedHashMap<>();
+            body.put("class_id", classDeptId);
+            body.put("role", role);
+            body.put("page_no", pageNo);
+            body.put("page_size", HOME_SCHOOL_PAGE_SIZE);
+            Map<?, ?> result = homeSchoolResult("/topapi/edu/user/list", body, roleAction);
+            int before = userIds.size();
+            for (Object item : homeSchoolItems(result, "user_list", roleAction)) {
                 if (!(item instanceof Map<?, ?> user) || !(user.get("userid") instanceof String userId)
                         || !StringUtils.hasText(userId)) {
-                    throw DingTalkApiException.incomplete(action);
+                    throw DingTalkApiException.incomplete(roleAction);
                 }
-                String role = string(user.get("role"));
-                if (!seenMembers.add(role + ":" + userId)) {
-                    continue;
-                }
-                if ("student".equalsIgnoreCase(role)) {
-                    students.add(userId);
-                } else if ("teacher".equalsIgnoreCase(role)) {
-                    teachers.add(userId);
-                    if (isHeadTeacherMark(user)) {
-                        headTeachers.add(userId);
-                    }
+                userIds.add(userId);
+                if (headTeachers != null && isHeadTeacherMark(user)) {
+                    headTeachers.add(userId);
                 }
             }
-            if (!homeSchoolHasMore(result, action)) {
-                if (headTeachers.isEmpty() && teachers.size() == 1) {
-                    // 只有一个老师且学校没显式标记班主任：把他作为唯一候选。
-                    headTeachers.add(teachers.iterator().next());
-                }
-                return new DingHomeSchoolClassRoster(
-                        classDeptId, students.size(), List.copyOf(headTeachers));
+            if (!homeSchoolHasMore(result, roleAction)) {
+                return;
             }
-            if (seenMembers.size() == before) {
-                throw DingTalkApiException.incomplete(action + " 分页未推进");
+            if (userIds.size() == before) {
+                throw DingTalkApiException.incomplete(roleAction + " 分页未推进");
             }
             pageNo++;
         }
-        throw DingTalkApiException.incomplete(action + " 分页超过上限");
+        throw DingTalkApiException.incomplete(roleAction + " 分页超过上限");
     }
 
     /** 家校接口统一收口：结构校验、分页结构、权限指引与 token 脱敏。 */
@@ -349,11 +356,10 @@ public class HttpDingTalkClient implements DingTalkClient {
     }
 
     private List<?> homeSchoolItems(Map<?, ?> result, String preferredKey, String action) {
-        if (result.get(preferredKey) instanceof List<?> items) {
-            return items;
-        }
-        if (result.get("list") instanceof List<?> items) {
-            return items;
+        for (String key : List.of(preferredKey, "details", "list")) {
+            if (result.get(key) instanceof List<?> items) {
+                return items;
+            }
         }
         throw DingTalkApiException.incomplete(action);
     }
@@ -390,9 +396,10 @@ public class HttpDingTalkClient implements DingTalkClient {
         return HomeSchoolDeptType.OTHER;
     }
 
-    /** 班主任标记既可能在 {@code is_head_teacher}，也可能在 {@code role_type}。 */
+    /** 班主任标记可能出现在 is_head_teacher、is_adviser 或 role_type。 */
     private boolean isHeadTeacherMark(Map<?, ?> user) {
         return isHeadTeacherFlag(user.get("is_head_teacher"))
+                || isHeadTeacherFlag(user.get("is_adviser"))
                 || isHeadTeacherRoleType(user.get("role_type"));
     }
 

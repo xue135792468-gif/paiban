@@ -3,6 +3,7 @@ package com.paiban.integration.dingtalk;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.hamcrest.Matchers.containsString;
+import static org.hamcrest.Matchers.not;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.content;
@@ -217,9 +218,9 @@ class HttpDingTalkClientTest {
         server.expect(requestTo(containsString("/topapi/edu/dept/list")))
                 .andExpect(content().string(containsString("\"super_id\":10")))
                 .andExpect(content().string(containsString("\"page_no\":1")))
-                .andExpect(content().string(containsString("\"page_size\":100")))
+                .andExpect(content().string(containsString("\"page_size\":30")))
                 .andRespond(withSuccess("""
-                        {"errcode":0,"result":{"dept_list":[
+                        {"errcode":0,"result":{"details":[
                             {"dept_id":101,"name":"小学部","super_id":10,"dept_type":1},
                             {"dept_id":102,"name":"初中部","super_id":10,"dept_type":"PERIOD"}],
                             "has_more":true}}""", MediaType.APPLICATION_JSON));
@@ -243,7 +244,8 @@ class HttpDingTalkClientTest {
     void nullSuperIdQueriesTheRootAndUnknownTypesStayOther() {
         expectToken();
         server.expect(requestTo(containsString("/topapi/edu/dept/list")))
-                .andExpect(content().string(containsString("\"super_id\":0")))
+                .andExpect(content().string(not(containsString("\"super_id\""))))
+                .andExpect(content().string(containsString("\"page_size\":30")))
                 .andRespond(withSuccess("""
                         {"errcode":0,"result":{"dept_list":[
                             {"dept_id":201,"name":"未知学段","super_id":0,"dept_type":99},
@@ -260,25 +262,34 @@ class HttpDingTalkClientTest {
     void homeSchoolRosterCountsDistinctStudentsAndExtractsHeadTeachers() {
         expectToken();
         server.expect(requestTo(containsString("/topapi/edu/user/list")))
-                .andExpect(content().string(containsString("\"dept_id\":555")))
+                .andExpect(content().string(containsString("\"class_id\":555")))
+                .andExpect(content().string(containsString("\"role\":\"student\"")))
                 .andExpect(content().string(containsString("\"page_no\":1")))
+                .andExpect(content().string(containsString("\"page_size\":30")))
                 .andRespond(withSuccess("""
-                        {"errcode":0,"result":{"user_list":[
+                        {"errcode":0,"result":{"details":[
                             {"userid":"s1","role":"student"},
                             {"userid":"s1","role":"student"},
-                            {"userid":"s2","role":"student"},
-                            {"userid":"t1","role":"teacher","is_head_teacher":true}],
+                            {"userid":"s2","role":"student"}],
                             "has_more":true}}""", MediaType.APPLICATION_JSON));
         server.expect(requestTo(containsString("/topapi/edu/user/list")))
+                .andExpect(content().string(containsString("\"role\":\"student\"")))
                 .andExpect(content().string(containsString("\"page_no\":2")))
                 .andRespond(withSuccess("""
-                        {"errcode":0,"result":{"list":[
-                            {"userid":"s3","role":"student"},
-                            {"userid":"t2","role":"teacher","is_head_teacher":"1"}],
+                        {"errcode":0,"result":{"details":[
+                            {"userid":"s3","role":"student"}],
+                            "has_more":false}}""", MediaType.APPLICATION_JSON));
+        server.expect(requestTo(containsString("/topapi/edu/user/list")))
+                .andExpect(content().string(containsString("\"role\":\"teacher\"")))
+                .andExpect(content().string(containsString("\"page_no\":1")))
+                .andRespond(withSuccess("""
+                        {"errcode":0,"result":{"details":[
+                            {"userid":"t1","role":"teacher","is_adviser":"1"},
+                            {"userid":"t2","role":"teacher","is_adviser":"0"}],
                             "has_more":false}}""", MediaType.APPLICATION_JSON));
 
         assertThat(client().getHomeSchoolClassRoster(555L))
-                .isEqualTo(new DingHomeSchoolClassRoster(555L, 3, List.of("t1", "t2")));
+                .isEqualTo(new DingHomeSchoolClassRoster(555L, 3, List.of("t1")));
         server.verify();
     }
 
@@ -286,9 +297,15 @@ class HttpDingTalkClientTest {
     void roleTypeMarksTheHeadTeacherWithoutTheIsHeadTeacherFlag() {
         expectToken();
         server.expect(requestTo(containsString("/topapi/edu/user/list")))
+                .andExpect(content().string(containsString("\"role\":\"student\"")))
                 .andRespond(withSuccess("""
-                        {"errcode":0,"result":{"user_list":[
-                            {"userid":"s1","role":"student"},
+                        {"errcode":0,"result":{"details":[
+                            {"userid":"s1","role":"student"}],
+                            "has_more":false}}""", MediaType.APPLICATION_JSON));
+        server.expect(requestTo(containsString("/topapi/edu/user/list")))
+                .andExpect(content().string(containsString("\"role\":\"teacher\"")))
+                .andRespond(withSuccess("""
+                        {"errcode":0,"result":{"details":[
                             {"userid":"t-head-1","role":"teacher","role_type":"HEAD_TEACHER"},
                             {"userid":"t-head-2","role":"teacher","role_type":1},
                             {"userid":"t-plain","role":"teacher","role_type":"subject_teacher"}],
@@ -304,9 +321,15 @@ class HttpDingTalkClientTest {
     void singleTeacherWithoutHeadTeacherFlagBecomesTheCandidate() {
         expectToken();
         server.expect(requestTo(containsString("/topapi/edu/user/list")))
+                .andExpect(content().string(containsString("\"role\":\"student\"")))
                 .andRespond(withSuccess("""
-                        {"errcode":0,"result":{"user_list":[
-                            {"userid":"s1","role":"student"},
+                        {"errcode":0,"result":{"details":[
+                            {"userid":"s1","role":"student"}],
+                            "has_more":false}}""", MediaType.APPLICATION_JSON));
+        server.expect(requestTo(containsString("/topapi/edu/user/list")))
+                .andExpect(content().string(containsString("\"role\":\"teacher\"")))
+                .andRespond(withSuccess("""
+                        {"errcode":0,"result":{"details":[
                             {"userid":"t-only","role":"teacher"}],
                             "has_more":false}}""", MediaType.APPLICATION_JSON));
 
@@ -319,8 +342,14 @@ class HttpDingTalkClientTest {
     void multipleTeachersWithoutHeadTeacherFlagDoNotGuess() {
         expectToken();
         server.expect(requestTo(containsString("/topapi/edu/user/list")))
+                .andExpect(content().string(containsString("\"role\":\"student\"")))
                 .andRespond(withSuccess("""
-                        {"errcode":0,"result":{"user_list":[
+                        {"errcode":0,"result":{"details":[],"has_more":false}}""",
+                        MediaType.APPLICATION_JSON));
+        server.expect(requestTo(containsString("/topapi/edu/user/list")))
+                .andExpect(content().string(containsString("\"role\":\"teacher\"")))
+                .andRespond(withSuccess("""
+                        {"errcode":0,"result":{"details":[
                             {"userid":"t1","role":"teacher"},
                             {"userid":"t2","role":"teacher"}],
                             "has_more":false}}""", MediaType.APPLICATION_JSON));
