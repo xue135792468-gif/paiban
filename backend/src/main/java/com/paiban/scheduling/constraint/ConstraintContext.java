@@ -27,7 +27,13 @@ public record ConstraintContext(Map<Long, PeriodView> periods,
         this(periods, courses, teachers, classes, settings, null, null);
     }
 
-    public record PeriodView(long id, int dayOfWeek, int periodNo) {}
+    public record PeriodView(long id, int dayOfWeek, int periodNo, boolean morning) {
+
+        /** Legacy/test constructor: a period with no clock information is treated as morning. */
+        public PeriodView(long id, int dayOfWeek, int periodNo) {
+            this(id, dayOfWeek, periodNo, true);
+        }
+    }
 
     public record CourseView(long id, String name) {}
 

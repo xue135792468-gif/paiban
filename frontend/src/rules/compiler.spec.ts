@@ -20,6 +20,9 @@ import {
   RULE_TYPES,
   SAME_COURSE_ONCE_PER_DAY,
   TEACHER_DAY_OFF,
+  TEACHER_FREE_FULL_DAYS,
+  TEACHER_FREE_HALF_DAYS,
+  TEACHER_HALF_DAY_CONSECUTIVE,
   TEACHER_MAX_CONSECUTIVE,
   TEACHER_MAX_PER_DAY,
   TEACHER_NO_FIRST_PERIOD,
@@ -118,11 +121,11 @@ const names: RuleNames = {
   timeGroup: (id) => (id === 3 ? '上午' : `时间组${id}`),
 }
 
-describe('rule compiler: 17 createable types', () => {
-  it('offers exactly the 17 types, grouped by sentence shape', () => {
-    expect(RULE_TYPES).toHaveLength(17)
+describe('rule compiler: 20 createable types', () => {
+  it('offers exactly the 20 types, grouped by sentence shape', () => {
+    expect(RULE_TYPES).toHaveLength(20)
     expect(RULE_GROUPS.flatMap((group) => group.types)).toEqual(RULE_TYPES)
-    expect(new Set(RULE_TYPES).size).toBe(17)
+    expect(new Set(RULE_TYPES).size).toBe(20)
     expect(RULE_SPECS[CLASS_GAP_MINIMIZED].hardOnly).toBe(false)
     expect(RULE_SPECS[CLASS_UNAVAILABLE].hardOnly).toBe(true)
   })
@@ -347,6 +350,73 @@ describe('rule compiler: 17 createable types', () => {
       type: TEACHER_DAY_OFF, classId: null, teacherId: 7, courseId: null,
       days: [], periodNos: [], amount: null,
     })).toEqual(['选择星期'])
+  })
+})
+
+describe('teacher free time and half-day shape (new rules)', () => {
+  it('compiles a group half-day rule with its required amount', () => {
+    const request = compileRule({
+      type: TEACHER_FREE_HALF_DAYS,
+      teacherGroupId: 12,
+      amount: 3,
+      strength: 'SOFT',
+    })
+
+    expect(request.type).toBe('TEACHER_FREE_HALF_DAYS')
+    expect(request.entries?.map((row) => row.params)).toEqual([
+      { teacherGroupId: 12, minFreeHalfDays: 3 },
+    ])
+  })
+
+  it('falls back to the catalogue default amount', () => {
+    const half = compileRule({ type: TEACHER_FREE_HALF_DAYS, teacherId: 7, strength: 'SOFT' })
+    expect(half.entries?.map((row) => row.params)).toEqual([
+      { teacherId: 7, minFreeHalfDays: 2 },
+    ])
+    const full = compileRule({ type: TEACHER_FREE_FULL_DAYS, teacherId: 7, strength: 'SOFT' })
+    expect(full.entries?.map((row) => row.params)).toEqual([
+      { teacherId: 7, minFreeFullDays: 1 },
+    ])
+  })
+
+  it('compiles an every-teacher half-day consecutive rule', () => {
+    const request = compileRule({ type: TEACHER_HALF_DAY_CONSECUTIVE, strength: 'SOFT' })
+
+    expect(request.type).toBe('TEACHER_HALF_DAY_CONSECUTIVE')
+    expect(request.entries?.map((row) => row.params)).toEqual([{}])
+  })
+
+  it('defaults the new preference rules to 尽量', () => {
+    expect(RULE_SPECS[TEACHER_FREE_HALF_DAYS].defaultStrength).toBe('SOFT')
+    expect(RULE_SPECS[TEACHER_FREE_FULL_DAYS].defaultStrength).toBe('SOFT')
+    expect(RULE_SPECS[TEACHER_HALF_DAY_CONSECUTIVE].defaultStrength).toBe('SOFT')
+  })
+
+  it('describes and reads back all three rules', () => {
+    expect(describeRule({
+      type: TEACHER_FREE_HALF_DAYS, classId: null, teacherId: null, courseId: null,
+      days: [], periodNos: [], amount: 2, teacherGroupId: 12,
+    }, names)).toBe('教导主任 每人每周至少 2 个半天无课')
+    expect(describeRule({
+      type: TEACHER_FREE_FULL_DAYS, classId: null, teacherId: 7, courseId: null,
+      days: [], periodNos: [], amount: 1,
+    }, names)).toBe('王老师 每周至少 1 天完整无课')
+    expect(describeRule({
+      type: TEACHER_HALF_DAY_CONSECUTIVE, classId: null, teacherId: 7, courseId: null,
+      days: [], periodNos: [], amount: null,
+    }, names)).toBe('王老师 每个半天尽量连堂')
+
+    const cards = cardsFromState([
+      config('TEACHER_FREE_HALF_DAYS', [
+        entry(1, { teacherGroupId: 12, minFreeHalfDays: 2 }),
+      ]),
+    ])
+    expect(cards).toHaveLength(1)
+    expect(cards[0].sentences[0]).toMatchObject({
+      type: TEACHER_FREE_HALF_DAYS,
+      teacherGroupId: 12,
+      amount: 2,
+    })
   })
 })
 

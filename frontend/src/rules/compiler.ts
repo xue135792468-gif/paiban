@@ -57,6 +57,9 @@ export type RuleType =
   | 'MAIN_SUBJECT_MORNING'
   | 'TEACHER_NO_FIRST_PERIOD'
   | 'TEACHER_DAY_OFF'
+  | 'TEACHER_FREE_HALF_DAYS'
+  | 'TEACHER_FREE_FULL_DAYS'
+  | 'TEACHER_HALF_DAY_CONSECUTIVE'
   | 'TEACHER_PREFERRED_SLOT'
 
 export const CLASS_UNAVAILABLE: RuleType = 'CLASS_UNAVAILABLE'
@@ -75,9 +78,12 @@ export const PE_LAST_PERIOD_AVOID: RuleType = 'PE_LAST_PERIOD_AVOID'
 export const MAIN_SUBJECT_MORNING: RuleType = 'MAIN_SUBJECT_MORNING'
 export const TEACHER_NO_FIRST_PERIOD: RuleType = 'TEACHER_NO_FIRST_PERIOD'
 export const TEACHER_DAY_OFF: RuleType = 'TEACHER_DAY_OFF'
+export const TEACHER_FREE_HALF_DAYS: RuleType = 'TEACHER_FREE_HALF_DAYS'
+export const TEACHER_FREE_FULL_DAYS: RuleType = 'TEACHER_FREE_FULL_DAYS'
+export const TEACHER_HALF_DAY_CONSECUTIVE: RuleType = 'TEACHER_HALF_DAY_CONSECUTIVE'
 export const TEACHER_PREFERRED_SLOT: RuleType = 'TEACHER_PREFERRED_SLOT'
 
-/** The 17 types the sentence builder creates; the two system conflicts stay advanced-only. */
+/** The 20 types the sentence builder creates; the two system conflicts stay advanced-only. */
 export const RULE_TYPES: RuleType[] = [
   CLASS_UNAVAILABLE,
   TEACHER_UNAVAILABLE,
@@ -87,10 +93,13 @@ export const RULE_TYPES: RuleType[] = [
   TEACHER_MAX_PER_DAY,
   CLASS_MAX_PER_DAY,
   SAME_COURSE_ONCE_PER_DAY,
+  TEACHER_FREE_HALF_DAYS,
+  TEACHER_FREE_FULL_DAYS,
   CONSECUTIVE_LESSONS,
   COURSE_SPREAD,
   CLASS_GAP_MINIMIZED,
   TEACHER_MAX_CONSECUTIVE,
+  TEACHER_HALF_DAY_CONSECUTIVE,
   PE_LAST_PERIOD_AVOID,
   MAIN_SUBJECT_MORNING,
   TEACHER_NO_FIRST_PERIOD,
@@ -114,6 +123,9 @@ const KNOWN_ENTRY_BACKED = new Set<string>([
   'TEACHER_PREFERRED_SLOT',
   'TEACHER_NO_FIRST_PERIOD',
   'TEACHER_DAY_OFF',
+  'TEACHER_FREE_HALF_DAYS',
+  'TEACHER_FREE_FULL_DAYS',
+  'TEACHER_HALF_DAY_CONSECUTIVE',
   'PE_LAST_PERIOD_AVOID',
   'TEACHER_MAX_PER_DAY',
   'CLASS_MAX_PER_DAY',
@@ -153,6 +165,8 @@ interface RuleSpec {
   periods: TimeMode
   amount: AmountSpec | null
   defaultWeight: number
+  /** Form default when the type is picked; omitted keeps the existing 必须 default. */
+  defaultStrength?: RuleStrength
   hardOnly: boolean
 }
 
@@ -163,7 +177,7 @@ function spec(
   target: Target,
   options: Partial<Pick<RuleSpec,
     'allowSchool' | 'allowAnyTeacher' | 'course' | 'coursePlaceholder' | 'allowCourseScope' |
-    'day' | 'periods' | 'amount' | 'defaultWeight' | 'hardOnly'>> = {},
+    'day' | 'periods' | 'amount' | 'defaultWeight' | 'defaultStrength' | 'hardOnly'>> = {},
 ): RuleSpec {
   return {
     type,
@@ -179,6 +193,7 @@ function spec(
     periods: options.periods ?? 'FORBIDDEN',
     amount: options.amount ?? null,
     defaultWeight: options.defaultWeight ?? 100,
+    defaultStrength: options.defaultStrength,
     hardOnly: options.hardOnly ?? false,
   }
 }
@@ -212,6 +227,16 @@ export const RULE_SPECS: Record<RuleType, RuleSpec> = {
   SAME_COURSE_ONCE_PER_DAY: spec(SAME_COURSE_ONCE_PER_DAY, 'QUANTITY', '每天最多 1 节', 'COURSE', {
     course: 'OPTIONAL', coursePlaceholder: '同一门课程',
   }),
+  TEACHER_FREE_HALF_DAYS: spec(TEACHER_FREE_HALF_DAYS, 'QUANTITY', '每周至少 N 个半天无课', 'TEACHER', {
+    allowAnyTeacher: true,
+    amount: { field: 'minFreeHalfDays', label: '至少无课半天数', min: 1, max: 14, defaultValue: 2 },
+    defaultWeight: 50, defaultStrength: 'SOFT',
+  }),
+  TEACHER_FREE_FULL_DAYS: spec(TEACHER_FREE_FULL_DAYS, 'QUANTITY', '每周至少 N 天完整无课', 'TEACHER', {
+    allowAnyTeacher: true,
+    amount: { field: 'minFreeFullDays', label: '至少完整无课天数', min: 1, max: 7, defaultValue: 1 },
+    defaultWeight: 55, defaultStrength: 'SOFT',
+  }),
   CONSECUTIVE_LESSONS: spec(CONSECUTIVE_LESSONS, 'SHAPE', '连堂 N 节', 'COURSE', {
     course: 'REQUIRED', amount: { field: 'minConsecutive', label: '连排节数', min: 2, max: 4, defaultValue: 2 }, defaultWeight: 60,
   }),
@@ -224,6 +249,9 @@ export const RULE_SPECS: Record<RuleType, RuleSpec> = {
   TEACHER_MAX_CONSECUTIVE: spec(TEACHER_MAX_CONSECUTIVE, 'SHAPE', '连续不超过 N 节', 'TEACHER', {
     allowAnyTeacher: true,
     amount: { field: 'maxConsecutive', label: '最多连续节数', min: 1, max: 8, defaultValue: 3 }, defaultWeight: 45,
+  }),
+  TEACHER_HALF_DAY_CONSECUTIVE: spec(TEACHER_HALF_DAY_CONSECUTIVE, 'SHAPE', '半天内尽量连堂', 'TEACHER', {
+    allowAnyTeacher: true, defaultWeight: 50, defaultStrength: 'SOFT',
   }),
   PE_LAST_PERIOD_AVOID: spec(PE_LAST_PERIOD_AVOID, 'PRESET', '不在最后一节', 'COURSE', {
     course: 'OPTIONAL', coursePlaceholder: '体育', defaultWeight: 35,
@@ -255,12 +283,14 @@ export const RULE_GROUPS: RuleGroupDef[] = [
   {
     group: 'QUANTITY',
     label: '数量型',
-    types: [COURSE_MAX_PER_DAY, TEACHER_MAX_PER_DAY, CLASS_MAX_PER_DAY, SAME_COURSE_ONCE_PER_DAY],
+    types: [COURSE_MAX_PER_DAY, TEACHER_MAX_PER_DAY, CLASS_MAX_PER_DAY, SAME_COURSE_ONCE_PER_DAY,
+      TEACHER_FREE_HALF_DAYS, TEACHER_FREE_FULL_DAYS],
   },
   {
     group: 'SHAPE',
     label: '形态型',
-    types: [CONSECUTIVE_LESSONS, COURSE_SPREAD, CLASS_GAP_MINIMIZED, TEACHER_MAX_CONSECUTIVE],
+    types: [CONSECUTIVE_LESSONS, COURSE_SPREAD, CLASS_GAP_MINIMIZED, TEACHER_MAX_CONSECUTIVE,
+      TEACHER_HALF_DAY_CONSECUTIVE],
   },
   {
     group: 'PRESET',
@@ -665,6 +695,10 @@ export function describeRule(
       return `${klass} 每天最多 ${amount} 节`
     case SAME_COURSE_ONCE_PER_DAY:
       return `${course} ${courseEach}每天最多 1 节`
+    case TEACHER_FREE_HALF_DAYS:
+      return `${teacher} ${teacherEach}每周至少 ${amount} 个半天无课`
+    case TEACHER_FREE_FULL_DAYS:
+      return `${teacher} ${teacherEach}每周至少 ${amount} 天完整无课`
     case CONSECUTIVE_LESSONS:
       return `${course} ${courseEach}连堂 ${amount} 节`
     case COURSE_SPREAD:
@@ -673,6 +707,8 @@ export function describeRule(
       return '班级 不空堂'
     case TEACHER_MAX_CONSECUTIVE:
       return `${teacher} ${teacherEach}连续不超过 ${amount} 节`
+    case TEACHER_HALF_DAY_CONSECUTIVE:
+      return `${teacher} ${teacherEach}每个半天尽量连堂`
     case PE_LAST_PERIOD_AVOID:
       return `${course} ${courseEach}不在最后一节`
     case MAIN_SUBJECT_MORNING:

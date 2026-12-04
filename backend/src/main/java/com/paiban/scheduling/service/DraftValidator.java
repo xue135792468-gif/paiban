@@ -689,7 +689,8 @@ public class DraftValidator {
         periods.findBySemesterIdOrderByDayOfWeekAscPeriodNoAsc(draft.getSemesterId())
                 .forEach(period -> periodMap.put(period.getId(),
                         new ConstraintContext.PeriodView(
-                                period.getId(), period.getDayOfWeek(), period.getPeriodNo())));
+                                period.getId(), period.getDayOfWeek(), period.getPeriodNo(),
+                                com.paiban.scheduling.domain.HalfDay.isMorning(period.getStartTime()))));
         Map<Long, ConstraintContext.CourseView> courseMap = new HashMap<>();
         courses.findAll().forEach(course -> courseMap.put(course.getId(),
                 new ConstraintContext.CourseView(course.getId(), course.getName())));

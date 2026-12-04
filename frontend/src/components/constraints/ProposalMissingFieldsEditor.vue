@@ -149,7 +149,14 @@ import { numberList } from './proposalDiagnostics'
 import type { OptionItem, TypeDraft } from './types'
 import type { ConstraintProposal, ProposalAction, ResolveOverrides } from './useConstraintAi'
 
-const NUMERIC_FIELDS = new Set(['maxPerDay', 'maxConsecutive', 'minConsecutive', 'beforePeriodNo'])
+const NUMERIC_FIELDS = new Set([
+  'maxPerDay',
+  'maxConsecutive',
+  'minConsecutive',
+  'beforePeriodNo',
+  'minFreeHalfDays',
+  'minFreeFullDays',
+])
 const OBJECT_FIELDS = new Set([
   'teacherId',
   'courseId',

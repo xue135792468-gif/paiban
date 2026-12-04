@@ -221,6 +221,53 @@ class RuleGroupIntegrationTest extends ApiIntegrationTest {
     }
 
     @Test
+    void teacherFreeHalfDaysAcceptsAGroupAndExpandsMembers() {
+        String token = adminToken();
+        long semesterId = semesterWithPeriods(token);
+        long first = TestData.teacher(token, "半天甲" + TestData.suffix());
+        long second = TestData.teacher(token, "半天乙" + TestData.suffix());
+        long groupId = createTeacherGroup(token, "半天组" + TestData.suffix(), first, second);
+
+        Map<String, Object> params = new LinkedHashMap<>();
+        params.put("teacherGroupId", groupId);
+        params.put("minFreeHalfDays", 2);
+        saveSingle(token, semesterId, "TEACHER_FREE_HALF_DAYS", params).then().statusCode(200);
+
+        ConstraintSettings settings = configService.settings(semesterId);
+        List<Map<String, Object>> expanded =
+                settings.entries(ConstraintType.TEACHER_FREE_HALF_DAYS);
+        assertThat(expanded).hasSize(2)
+                .allMatch(row -> Integer.valueOf(2).equals(row.get("minFreeHalfDays")));
+        assertThat(expanded)
+                .extracting(row -> ConstraintSettings.longValue(row.get("teacherId")))
+                .containsExactlyInAnyOrder(first, second);
+    }
+
+    @Test
+    void teacherHalfDayConsecutiveAloneStillGetsTheTimeGrid() {
+        String token = adminToken();
+        long semesterId = semesterWithPeriods(token);
+
+        saveSingle(token, semesterId, "TEACHER_HALF_DAY_CONSECUTIVE", Map.of())
+                .then().statusCode(200);
+
+        ConstraintSettings settings = configService.settings(semesterId);
+        assertThat(settings.enabled(ConstraintType.TEACHER_HALF_DAY_CONSECUTIVE)).isTrue();
+        assertThat(settings.halfDayCount()).isGreaterThan(0);
+    }
+
+    @Test
+    void teacherFreeHalfDaysRejectsACountBeyondTheSemester() {
+        String token = adminToken();
+        long semesterId = semesterWithPeriods(token);
+
+        Map<String, Object> params = new LinkedHashMap<>();
+        params.put("minFreeHalfDays", 99);
+        saveSingle(token, semesterId, "TEACHER_FREE_HALF_DAYS", params)
+                .then().statusCode(400);
+    }
+
+    @Test
     void anEmptyGroupIsAcceptedButReportedByTheRulePage() {
         String token = adminToken();
         long semesterId = semesterWithPeriods(token);

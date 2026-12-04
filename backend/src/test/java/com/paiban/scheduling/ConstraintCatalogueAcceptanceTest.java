@@ -82,7 +82,7 @@ class ConstraintCatalogueAcceptanceTest extends ApiIntegrationTest {
      * One catalogue row: the configuration a school would save, the smallest timetable
      * that breaks it, and the assertion that must hold.
      *
-     * @param soft true for the fifteen rules that calculate a penalty when not hard
+     * @param soft true for the rules that calculate a penalty when not hard
      */
     record Case(String label, String type, boolean switchType, boolean hard, int weight,
                 List<Map<String, Object>> entries, List<Lesson> lessons, String code,
@@ -149,6 +149,21 @@ class ConstraintCatalogueAcceptanceTest extends ApiIntegrationTest {
                         List.of(params("teacherId", Teacher.MATH, "dayOfWeek", 1)),
                         List.of(lesson(1, 3, Course.MATH, Teacher.MATH, Class.A)),
                         "TEACHER_DAY_OFF", true)),
+                Arguments.of(new Case("教师每周半天无课", "TEACHER_FREE_HALF_DAYS", false, true, 50,
+                        List.of(params("teacherId", Teacher.MATH, "minFreeHalfDays", 9)),
+                        List.of(lesson(1, 1, Course.MATH, Teacher.MATH, Class.A),
+                                lesson(2, 1, Course.MATH, Teacher.MATH, Class.A)),
+                        "TEACHER_FREE_HALF_DAYS", true)),
+                Arguments.of(new Case("教师每周完整无课日", "TEACHER_FREE_FULL_DAYS", false, true, 55,
+                        List.of(params("teacherId", Teacher.MATH, "minFreeFullDays", 5)),
+                        List.of(lesson(1, 1, Course.MATH, Teacher.MATH, Class.A),
+                                lesson(2, 1, Course.MATH, Teacher.MATH, Class.A)),
+                        "TEACHER_FREE_FULL_DAYS", true)),
+                Arguments.of(new Case("教师半天连堂", "TEACHER_HALF_DAY_CONSECUTIVE", false, true, 50,
+                        List.of(params("teacherId", Teacher.MATH)),
+                        List.of(lesson(1, 1, Course.MATH, Teacher.MATH, Class.A),
+                                lesson(1, 3, Course.MATH, Teacher.MATH, Class.B)),
+                        "TEACHER_HALF_DAY_CONSECUTIVE", true)),
                 Arguments.of(new Case("体育不在最后一节", "PE_LAST_PERIOD_AVOID", false, true, 35,
                         List.of(params("courseId", Course.SPORT)),
                         List.of(lesson(1, 10, Course.SPORT, Teacher.OTHER, Class.A)),
@@ -291,7 +306,7 @@ class ConstraintCatalogueAcceptanceTest extends ApiIntegrationTest {
         Set<String> covered = catalogue()
                 .map(arguments -> ((Case) arguments.get()[0]).type())
                 .collect(Collectors.toSet());
-        assertThat(covered).hasSize(19);
+        assertThat(covered).hasSize(22);
         assertThat(covered).containsExactlyInAnyOrderElementsOf(
                 ConstraintType.activeValues().stream().map(Enum::name).toList());
     }
@@ -337,7 +352,7 @@ class ConstraintCatalogueAcceptanceTest extends ApiIntegrationTest {
             int day = ((Number) row.get("dayOfWeek")).intValue();
             int periodNo = ((Number) row.get("periodNo")).intValue();
             slotIds.put(day * 100 + periodNo, id);
-            periods.put(id, new PeriodView(id, day, periodNo));
+            periods.put(id, new PeriodView(id, day, periodNo, periodNo <= 4));
         }
 
 

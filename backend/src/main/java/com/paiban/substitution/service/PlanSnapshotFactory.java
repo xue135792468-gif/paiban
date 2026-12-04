@@ -77,7 +77,8 @@ public class PlanSnapshotFactory {
         Map<Long, PeriodView> periodMap = new HashMap<>();
         periods.findBySemesterIdOrderByDayOfWeekAscPeriodNoAsc(semesterId)
                 .forEach(period -> periodMap.put(period.getId(), new PeriodView(
-                        period.getId(), period.getDayOfWeek(), period.getPeriodNo())));
+                        period.getId(), period.getDayOfWeek(), period.getPeriodNo(),
+                        com.paiban.scheduling.domain.HalfDay.isMorning(period.getStartTime()))));
         Map<Long, CourseView> courseMap = new HashMap<>();
         courses.findAll().forEach(course -> courseMap.put(course.getId(), new CourseView(
                 course.getId(), course.getName())));

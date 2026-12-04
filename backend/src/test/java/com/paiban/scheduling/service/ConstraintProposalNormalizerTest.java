@@ -287,6 +287,54 @@ class ConstraintProposalNormalizerTest {
 
     // ------------------------------------------------------------------ fixture
 
+    @Test
+    void buildsHalfDayAndFullDayRulesWithTeacherGroups() {
+        ConstraintProposalDto half = normalizeOne("""
+                {"type":"TEACHER_FREE_HALF_DAYS","status":"READY",
+                 "teacherGroupName":"班主任","values":{"minFreeHalfDays":2}}""");
+
+        assertThat(half.status()).isEqualTo(ConstraintProposalNormalizer.READY);
+        assertThat(half.entries()).hasSize(1);
+        assertThat(half.entries().get(0).params())
+                .containsEntry("teacherGroupId", 101L)
+                .containsEntry("minFreeHalfDays", 2);
+
+        ConstraintProposalDto full = normalizeOne("""
+                {"type":"TEACHER_FREE_FULL_DAYS","status":"READY",
+                 "teacherName":"王明","values":{"minFreeFullDays":1}}""");
+
+        assertThat(full.status()).isEqualTo(ConstraintProposalNormalizer.READY);
+        assertThat(full.entries()).hasSize(1);
+        assertThat(full.entries().get(0).params())
+                .containsEntry("teacherId", 11L)
+                .containsEntry("minFreeFullDays", 1);
+    }
+
+    @Test
+    void halfDayConsecutiveWithNoTeacherMeansEveryTeacher() {
+        ConstraintProposalDto proposal = normalizeOne("""
+                {"type":"TEACHER_HALF_DAY_CONSECUTIVE","status":"READY"}""");
+
+        assertThat(proposal.status()).isEqualTo(ConstraintProposalNormalizer.READY);
+        assertThat(proposal.entries()).hasSize(1);
+        assertThat(proposal.entries().get(0).params()).isEmpty();
+    }
+
+    @Test
+    void freeTimeRulesAskForTheMissingCountAndRejectCountsBeyondTheTimetable() {
+        ConstraintProposalDto missing = normalizeOne("""
+                {"type":"TEACHER_FREE_HALF_DAYS","status":"READY","teacherGroupName":"班主任"}""");
+        assertThat(missing.status()).isEqualTo(ConstraintProposalNormalizer.NEEDS_INPUT);
+        assertThat(missing.reason()).contains("缺少至少无课半天数");
+
+        // The fixture has 3 days / 6 half-days, so 7 is impossible.
+        ConstraintProposalDto impossible = normalizeOne("""
+                {"type":"TEACHER_FREE_HALF_DAYS","status":"READY",
+                 "values":{"minFreeHalfDays":7}}""");
+        assertThat(impossible.status()).isEqualTo(ConstraintProposalNormalizer.INVALID);
+        assertThat(impossible.reason()).contains("只有 6 个半天");
+    }
+
     private ConstraintProposalDto normalizeOne(String proposalJson) {
         return normalizeOne(proposalJson, richContext(List.of()));
     }

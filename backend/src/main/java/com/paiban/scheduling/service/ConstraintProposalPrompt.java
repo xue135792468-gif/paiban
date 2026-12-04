@@ -52,7 +52,8 @@ public class ConstraintProposalPrompt {
                   "days":[1,3],
                   "periods":[1,6],
                   "allDays":false,
-                  "values":{"maxPerDay":4,"maxConsecutive":3,"minConsecutive":2,"beforePeriodNo":4}
+                  "values":{"maxPerDay":4,"maxConsecutive":3,"minConsecutive":2,"beforePeriodNo":4,
+                            "minFreeHalfDays":2,"minFreeFullDays":1}
                 }]}
 
                 规则：
@@ -90,6 +91,17 @@ public class ConstraintProposalPrompt {
                     + timeGroupName="上午" + allDays=true + strength="SOFT"），并在 equivalenceNote 说明。
                 13. 仅 COURSE_FIXED_SLOT、COURSE_UNAVAILABLE、MAIN_SUBJECT_MORNING、COURSE_MAX_PER_DAY
                     支持 gradeName / className 范围收窄，两者互斥；其余课程或教师规则不支持按班级/年级限定。
+                14. 「教师组每周至少几个半天没课」用 TEACHER_FREE_HALF_DAYS，
+                    把数量填进 values.minFreeHalfDays；半天按上午/下午划分（中午 12:00 为界），
+                    不要指定具体星期。用户说「几个半天」时不要擅自改成完整的一天。
+                15. 「教师组每周至少一天/几天完整没课」用 TEACHER_FREE_FULL_DAYS，
+                    把数量填进 values.minFreeFullDays。完整一天必须同一天上午和下午都无课，
+                    不能把两个不同半天的空闲拼成一天；用户没有明确说「整天/完整一天」时不要用这条。
+                16. 「同一教师每个半天的课尽量连堂」用 TEACHER_HALF_DAY_CONSECUTIVE，可指定教师或教师组，
+                    不填教师表示全部教师；同班、不同班都适用。不要拆成 CONSECUTIVE_LESSONS
+                    （那条规则按班级+课程判断，语义不同）。
+                17. 教师空课规则与 TEACHER_DAY_OFF 的分工：TEACHER_DAY_OFF 需要用户指定具体星期；
+                    用户说「任意一天/不指定哪天」时用第 14 或 15 条的类型。
                 """.formatted(catalogue);
     }
 

@@ -15,6 +15,7 @@ import com.paiban.timetable.overlay.TimetableOverlay.ResolvedSlot;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
+import java.time.DayOfWeek;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.ArrayList;
@@ -177,6 +178,42 @@ public record PlanSnapshot(long semesterId,
 
     public PeriodView period(long periodId) {
         return periods.get(periodId);
+    }
+
+    /**
+     * The whole week containing {@code date}, with the planned moves applied on their
+     * own dates. Substitution checks need this for weekly rules such as
+     * {@code TEACHER_FREE_HALF_DAYS}: a single-day lesson list would count a whole
+     * week's available halves against one day of lessons.
+     */
+    public List<ScheduledLesson> weekLessons(LocalDate date, List<PlanMove> moves) {
+        LocalDate monday = date.with(DayOfWeek.MONDAY);
+        List<ScheduledLesson> result = new ArrayList<>();
+        for (int offset = 0; offset < 7; offset++) {
+            LocalDate day = monday.plusDays(offset);
+            for (ScheduledLesson lesson : scheduleOn(day).lessons()) {
+                boolean movedOut = moves.stream().anyMatch(move ->
+                        move.entryId() == lesson.entryId() && move.fromDate().equals(day));
+                if (!movedOut) {
+                    result.add(lesson);
+                }
+            }
+            for (PlanMove move : moves) {
+                if (!move.toDate().equals(day)) {
+                    continue;
+                }
+                result.add(new ScheduledLesson(
+                        move.entryId(),
+                        move.classId(),
+                        move.courseId(),
+                        move.teacherId(),
+                        move.toPeriodId(),
+                        move.toDayOfWeek(),
+                        move.toPeriodNo(),
+                        studentCount(move.classId())));
+            }
+        }
+        return result;
     }
 
     public CourseView course(long courseId) {

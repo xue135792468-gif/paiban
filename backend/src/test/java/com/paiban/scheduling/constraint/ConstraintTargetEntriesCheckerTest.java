@@ -35,12 +35,12 @@ class ConstraintTargetEntriesCheckerTest {
     private static final ObjectMapper MAPPER = new ObjectMapper();
 
     @Test
-    void registryMarksTheFifteenEntryBackedTypes() {
+    void registryMarksTheNineteenEntryBackedTypes() {
         List<ConstraintType> entryBacked = java.util.Arrays.stream(ConstraintType.values())
                 .filter(ConstraintType::isEntryBacked)
                 .toList();
 
-        assertThat(entryBacked).hasSize(16).contains(
+        assertThat(entryBacked).hasSize(19).contains(
                 ConstraintType.CLASS_UNAVAILABLE,
                 ConstraintType.COURSE_FIXED_SLOT,
                 ConstraintType.COURSE_UNAVAILABLE,

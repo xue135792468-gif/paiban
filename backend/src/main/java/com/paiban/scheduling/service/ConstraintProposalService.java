@@ -773,6 +773,31 @@ public class ConstraintProposalService {
                 }
             }
         }
+        for (ConstraintType type : List.of(
+                ConstraintType.TEACHER_FREE_HALF_DAYS,
+                ConstraintType.TEACHER_FREE_FULL_DAYS,
+                ConstraintType.TEACHER_HALF_DAY_CONSECUTIVE)) {
+            for (Requirement req : active.requirements(type)) {
+                for (Map<String, Object> entry : req.entries()) {
+                    Long teacherId = ConstraintParams.teacherId(entry);
+                    Long groupId = ConstraintSettings.longValue(entry.get("teacherGroupId"));
+                    String target = teacherId != null
+                            ? "教师#" + teacherId
+                            : groupId != null ? "教师组#" + groupId : "全部教师";
+                    String value = switch (type) {
+                        case TEACHER_FREE_HALF_DAYS -> "每周至少 "
+                                + entry.get("minFreeHalfDays") + " 个半天无课";
+                        case TEACHER_FREE_FULL_DAYS -> "每周至少 "
+                                + entry.get("minFreeFullDays") + " 天完整无课";
+                        default -> "每个半天尽量连堂";
+                    };
+                    refs.add(new ExistingRuleRef(type, null, null, null, teacherId,
+                            0, 0, req.hard(), null,
+                            type.getDisplayName() + "：" + target + " " + value
+                                    + (req.hard() ? "（必须）" : "（尽量）")));
+                }
+            }
+        }
         return refs;
     }
 

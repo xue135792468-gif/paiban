@@ -36,6 +36,10 @@ function paramText(param: ParamDef, value: unknown, ctx: SummaryContext): string
       return `第${value}节`
     case 'minConsecutive':
       return `连排${value}节`
+    case 'minFreeHalfDays':
+      return `至少${value}个半天无课`
+    case 'minFreeFullDays':
+      return `至少${value}天完整无课`
     case 'beforePeriodNo':
       return `上午截止第${value}节`
     default:

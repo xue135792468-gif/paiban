@@ -157,7 +157,7 @@ public final class PlanFixtures {
             for (int day = 1; day <= days; day++) {
                 for (int no = 1; no <= periodsPerDay; no++) {
                     long id = periodId(day, no);
-                    periods.put(id, new PeriodView(id, day, no));
+                    periods.put(id, new PeriodView(id, day, no, no <= 4));
                 }
             }
             return new PlanSnapshot(
