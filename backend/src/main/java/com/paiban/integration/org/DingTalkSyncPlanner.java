@@ -1,6 +1,7 @@
 package com.paiban.integration.org;
 
 import com.paiban.common.web.ApiException;
+import com.paiban.foundation.domain.AdminPositionClassifier;
 import com.paiban.foundation.domain.Teacher;
 import com.paiban.foundation.domain.TeacherRepository;
 import com.paiban.identity.service.DingTalkBindingPolicy;
@@ -156,7 +157,10 @@ public class DingTalkSyncPlanner {
         if (notBlank(user.jobNumber()) && !plannedEmployeeNumbers.add(user.jobNumber())) {
             return skip(user, "工号与本次另一用户重复，未导入", List.of());
         }
-        return new Item(user, Category.CREATE, "新增教师", null, null, List.of(), List.of(), List.of());
+        String reason = AdminPositionClassifier.isAdminPosition(user.title())
+                ? "新增教师（行政人员）"
+                : "新增教师";
+        return new Item(user, Category.CREATE, reason, null, null, List.of(), List.of(), List.of());
     }
 
     private Item skip(DingUser user, String reason, List<FieldChange> conflicts) {

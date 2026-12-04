@@ -289,6 +289,7 @@ public class DingTalkDirectoryLoader {
                 user.mobile(),
                 user.email(),
                 user.jobNumber(),
+                user.title(),
                 user.active() && !leaverDepartment,
                 departments,
                 refs);
@@ -316,6 +317,7 @@ public class DingTalkDirectoryLoader {
                 first.mobile() != null ? first.mobile() : second.mobile(),
                 first.email() != null ? first.email() : second.email(),
                 first.jobNumber() != null ? first.jobNumber() : second.jobNumber(),
+                first.title() != null ? first.title() : second.title(),
                 // A user listed as leaving anywhere stays inactive.
                 first.active() && second.active(),
                 departments,

@@ -20,6 +20,7 @@ import com.paiban.foundation.domain.Grade;
 import com.paiban.foundation.domain.GradeRepository;
 import com.paiban.foundation.domain.Period;
 import com.paiban.foundation.domain.PeriodRepository;
+import com.paiban.foundation.domain.StaffType;
 import com.paiban.foundation.domain.Teacher;
 import com.paiban.foundation.domain.TeacherRepository;
 import com.paiban.foundation.service.SemesterService;
@@ -619,7 +620,8 @@ public class ConstraintProposalService {
     private Context buildContext(Long semesterId) {
         List<TeacherRef> teacherRefs = new ArrayList<>();
         Map<Long, String> teacherNames = new LinkedHashMap<>();
-        for (Teacher teacher : teachers.findAllByDeletedAtIsNullAndActiveTrueOrderByNameAsc()) {
+        for (Teacher teacher : teachers.findAllByDeletedAtIsNullAndActiveTrueAndStaffTypeOrderByNameAsc(
+                StaffType.TEACHER)) {
             teacherRefs.add(new TeacherRef(teacher.getId(), teacher.getName(), teacher.getSubject()));
             teacherNames.put(teacher.getId(), teacher.getName());
         }

@@ -2,6 +2,8 @@ package com.paiban.foundation.domain;
 
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
+import jakarta.persistence.EnumType;
+import jakarta.persistence.Enumerated;
 import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
@@ -36,6 +38,15 @@ public class Teacher {
 
     @Column(length = 100)
     private String subject;
+
+    /** 钉钉职位原文（例如「教务主任」「语文教师」）；本身不决定排课资格。 */
+    @Column(name = "position_name", length = 100)
+    private String position;
+
+    /** 任课教师进排课候选；行政人员只保留在教师管理页。 */
+    @Enumerated(EnumType.STRING)
+    @Column(name = "staff_type", nullable = false, length = 20)
+    private StaffType staffType = StaffType.TEACHER;
 
     @Column(name = "dingtalk_user_id", length = 100)
     private String dingtalkUserId;

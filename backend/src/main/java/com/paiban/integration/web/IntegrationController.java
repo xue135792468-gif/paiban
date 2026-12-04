@@ -269,7 +269,7 @@ public class IntegrationController {
         orgProvider.applyEvent(
                 request.type(),
                 new DingUser(request.userId(), request.name(), request.mobile(), request.email(),
-                        request.jobNumber()));
+                        request.jobNumber(), request.title(), true, List.of(), List.of()));
         return Map.of("status", "ok");
     }
 

@@ -55,7 +55,9 @@ public class FoundationImportService {
                 new Column("工号", false, 50),
                 new Column("手机号", false, 30),
                 new Column("邮箱", false, 120),
-                new Column("学科", false, 100))));
+                new Column("学科", false, 100),
+                new Column("职位", false, 100),
+                new Column("人员类型", false, 20))));
         SPECS.put("courses", new Spec("courses", "课程", List.of(
                 new Column("课程名称", true, 100),
                 new Column("学科", false, 100),
@@ -235,6 +237,10 @@ public class FoundationImportService {
                 errors.add(new ImportError(row, "工号", "工号已存在"));
             }
         }
+        String staffType = v.get("人员类型");
+        if (!staffType.isEmpty() && staffTypeCode(staffType) == null) {
+            errors.add(new ImportError(row, "人员类型", "只能填写 教师 或 行政"));
+        }
     }
 
     private void normalizeCourse(int row, Map<String, String> v, Set<String> seen, List<ImportError> errors) {
@@ -310,8 +316,8 @@ public class FoundationImportService {
     private void insert(String entity, Map<String, String> row, Long semesterId) {
         switch (entity) {
             case "teachers" -> foundation.createTeacher(new SaveTeacherRequest(
-                    row.get("姓名"), row.get("工号"), row.get("手机号"), row.get("邮箱"), row.get("学科"), true,
-                    null));
+                    row.get("姓名"), row.get("工号"), row.get("手机号"), row.get("邮箱"), row.get("学科"),
+                    row.get("职位"), staffTypeCode(row.get("人员类型")), true, null, null));
             case "courses" -> foundation.createCourse(new SaveCourseRequest(
                     row.get("课程名称"),
                     row.get("学科"),
@@ -361,5 +367,17 @@ public class FoundationImportService {
             return null;
         }
         return Integer.parseInt(value.trim());
+    }
+
+    /** 导入模板写中文；API 用 TEACHER/ADMIN。空值交给职位关键词判定。 */
+    private String staffTypeCode(String value) {
+        if (!org.springframework.util.StringUtils.hasText(value)) {
+            return null;
+        }
+        return switch (value.trim().toLowerCase(java.util.Locale.ROOT)) {
+            case "教师", "teacher" -> "TEACHER";
+            case "行政", "admin" -> "ADMIN";
+            default -> null;
+        };
     }
 }

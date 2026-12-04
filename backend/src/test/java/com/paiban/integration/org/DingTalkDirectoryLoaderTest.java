@@ -61,6 +61,20 @@ class DingTalkDirectoryLoaderTest {
     }
 
     @Test
+    void keepsTheFirstNonBlankTitleWhileMergingDuplicates() {
+        client.clearDirectory();
+        client.addDepartment(2, "全校教职工", 1).addDepartment(3, "高一年级", 2);
+        client.addUser(2, new DingUser(
+                "u-1", "王老师", "13800000001", null, "EMP101", "教务主任", true, List.of(), List.of()));
+        client.addUser(3, new DingUser(
+                "u-1", "王老师", "13800000001", null, "EMP101", null, true, List.of(), List.of()));
+
+        DingUser user = loader.load().users().get(0);
+
+        assertThat(user.title()).isEqualTo("教务主任");
+    }
+
+    @Test
     void recordsDepartmentIdsAlongsideNamesAndDeduplicatesRefsById() {
         client.clearDirectory();
         client.addDepartment(2, "全校教职工", 1).addDepartment(3, "高一年级", 2);

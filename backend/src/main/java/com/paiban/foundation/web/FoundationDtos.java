@@ -15,8 +15,15 @@ public final class FoundationDtos {
     private FoundationDtos() {}
 
     public record TeacherDto(Long id, String name, String employeeNo, String phone, String email,
-                             String subject, boolean active, String dingtalkUserId,
-                             String bindingStatus, boolean placeholder) {
+                             String subject, String position, String staffType, boolean active,
+                             String dingtalkUserId, String bindingStatus, boolean placeholder) {
+        public TeacherDto(Long id, String name, String employeeNo, String phone, String email,
+                          String subject, boolean active, String dingtalkUserId,
+                          String bindingStatus, boolean placeholder) {
+            this(id, name, employeeNo, phone, email, subject, null, "TEACHER", active,
+                    dingtalkUserId, bindingStatus, placeholder);
+        }
+
         public TeacherDto(Long id, String name, String employeeNo, String phone, String email,
                           String subject, boolean active, String dingtalkUserId,
                           String bindingStatus) {
@@ -35,9 +42,17 @@ public final class FoundationDtos {
                                      @Size(max = 30) String phone,
                                      @Size(max = 120) String email,
                                      @Size(max = 100) String subject,
+                                     @Size(max = 100) String position,
+                                     @Size(max = 20) String staffType,
                                      Boolean active,
                                      @Size(max = 100) String dingtalkUserId,
                                      Boolean placeholder) {
+        public SaveTeacherRequest(String name, String employeeNo, String phone, String email,
+                                  String subject, Boolean active, String dingtalkUserId,
+                                  Boolean placeholder) {
+            this(name, employeeNo, phone, email, subject, null, null, active, dingtalkUserId, placeholder);
+        }
+
         public SaveTeacherRequest(String name, String employeeNo, String phone, String email,
                                   String subject, Boolean active, String dingtalkUserId) {
             this(name, employeeNo, phone, email, subject, active, dingtalkUserId, null);
