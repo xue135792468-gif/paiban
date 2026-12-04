@@ -3,8 +3,10 @@ package com.paiban.substitution.plan;
 import com.paiban.scheduling.constraint.ConstraintChecker;
 import com.paiban.scheduling.constraint.ConstraintViolation;
 import com.paiban.scheduling.constraint.LessonView;
+import com.paiban.scheduling.domain.ConstraintType;
 import com.paiban.substitution.plan.PlanSnapshot.DaySchedule;
 import com.paiban.substitution.plan.PlanSnapshot.ScheduledLesson;
+import java.time.DayOfWeek;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -127,6 +129,8 @@ public final class PlanVerifier {
             dates.add(move.fromDate());
             dates.add(move.toDate());
         });
+        Set<LocalDate> weeks = new LinkedHashSet<>();
+        dates.forEach(date -> weeks.add(date.with(DayOfWeek.MONDAY)));
 
         Map<LocalDate, List<ScheduledLesson>> before = new LinkedHashMap<>();
         Map<LocalDate, List<ScheduledLesson>> after = new LinkedHashMap<>();
@@ -140,6 +144,12 @@ public final class PlanVerifier {
             checkInvariants(date, before.get(date), after.get(date), issues);
             checkHardRules(snapshot, date, before.get(date), after.get(date), issues);
         }
+        if (hasWeeklyRules(snapshot)) {
+            for (LocalDate week : weeks) {
+                checkWeeklyRules(snapshot, snapshot.weekLessons(week, List.of()),
+                        snapshot.weekLessons(week, moves), issues);
+            }
+        }
         checkMovesPreserveLessonData(snapshot, moves, kind, before, issues);
         checkNothingElseChanged(before, after, moves, issues);
 
@@ -148,6 +158,15 @@ public final class PlanVerifier {
             var dayContext = snapshot.contextForDay(date.getDayOfWeek().getValue());
             softPenalty += ConstraintChecker.softPenalty(dayContext, views(after.get(date)))
                     - ConstraintChecker.softPenalty(dayContext, views(before.get(date)));
+        }
+        if (hasWeeklyRules(snapshot)) {
+            for (LocalDate week : weeks) {
+                var weekContext = snapshot.context();
+                softPenalty += ConstraintChecker.weeklySoftPenalty(
+                        weekContext, views(snapshot.weekLessons(week, moves)))
+                        - ConstraintChecker.weeklySoftPenalty(
+                        weekContext, views(snapshot.weekLessons(week, List.of())));
+            }
         }
         if (expectedSoftPenalty >= 0 && softPenalty != expectedSoftPenalty) {
             issues.add(new Issue("SOFT_SCORE_MISMATCH",
@@ -266,6 +285,38 @@ public final class PlanVerifier {
 
     private static String violationKey(ConstraintViolation violation) {
         return violation.code() + "|" + violation.lessonId() + "|" + violation.message();
+    }
+
+    /** Only these rules need a whole-week lesson list; short-circuit the extra work otherwise. */
+    private static boolean hasWeeklyRules(PlanSnapshot snapshot) {
+        return snapshot.settings().enabled(ConstraintType.TEACHER_FREE_HALF_DAYS)
+                || snapshot.settings().enabled(ConstraintType.TEACHER_FREE_FULL_DAYS);
+    }
+
+    /**
+     * Weekly rules need a whole-week lesson list; the per-day pass deliberately skips
+     * them. The before/after sets are compared the same way as day rules, so an
+     * already-present weekly violation never blocks an unrelated move.
+     */
+    private static void checkWeeklyRules(
+            PlanSnapshot snapshot, List<ScheduledLesson> before, List<ScheduledLesson> after,
+            List<Issue> issues) {
+        var weekContext = snapshot.context();
+        List<ConstraintViolation> beforeViolations =
+                ConstraintChecker.checkWeeklyHard(weekContext, views(before));
+        List<ConstraintViolation> afterViolations =
+                ConstraintChecker.checkWeeklyHard(weekContext, views(after));
+        Map<String, Integer> counts = new HashMap<>();
+        beforeViolations.forEach(violation -> counts.merge(violationKey(violation), 1, Integer::sum));
+        for (ConstraintViolation violation : afterViolations) {
+            String key = violationKey(violation);
+            int remaining = counts.getOrDefault(key, 0);
+            if (remaining > 0) {
+                counts.put(key, remaining - 1);
+            } else {
+                issues.add(new Issue(violation.code(), violation.message(), violation.lessonId(), null));
+            }
+        }
     }
 
     private static void checkMovesPreserveLessonData(PlanSnapshot snapshot,

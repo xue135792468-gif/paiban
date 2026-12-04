@@ -172,6 +172,27 @@ public final class ConstraintProposalNormalizer {
                     .toList();
         }
 
+        /** How many weekdays this semester actually has; 0 when the timetable is empty. */
+        public int teachingDayCount() {
+            return periodsByDay.size();
+        }
+
+        /**
+         * How many morning/afternoon halves the timetable actually has. The noon boundary
+         * matches the prebuilt 上午/下午 time groups and {@code HalfDay}.
+         */
+        public int halfDayCount() {
+            Set<String> halves = new LinkedHashSet<>();
+            periodsByDay.forEach((day, rows) -> {
+                for (PeriodRef period : rows) {
+                    boolean morning = period.startTime() != null
+                            && period.startTime().isBefore(NOON);
+                    halves.add(day + ":" + morning);
+                }
+            });
+            return halves.size();
+        }
+
         public Integer morningCutoffOrNull() {
             if (periodsByDay.isEmpty()) {
                 return null;
@@ -377,6 +398,16 @@ public final class ConstraintProposalNormalizer {
                     }
                 }
             }
+            case TEACHER_FREE_HALF_DAYS -> buildTeacherFreeTime(
+                    type, node, context, attempt, "minFreeHalfDays",
+                    "至少无课半天数", context.halfDayCount(), "半天");
+            case TEACHER_FREE_FULL_DAYS -> buildTeacherFreeTime(
+                    type, node, context, attempt, "minFreeFullDays",
+                    "至少完整无课天数", context.teachingDayCount(), "天");
+            case TEACHER_HALF_DAY_CONSECUTIVE -> {
+                List<TeacherTarget> targets = resolveTeacherTargets(node, context, attempt, false);
+                emitTeacherTargets(node, targets, attempt, Map.of());
+            }
             case TEACHER_NO_FIRST_PERIOD -> {
                 List<TeacherTarget> targets = resolveTeacherTargets(node, context, attempt, true);
                 for (TeacherTarget target : targets) {
@@ -446,6 +477,60 @@ public final class ConstraintProposalNormalizer {
                 }
             }
         }
+    }
+
+    /**
+     * Emits one entry per teacher target. With no teacher named at all the rule applies
+     * to every teacher, which is stored as a single entry without a teacherId. When a
+     * teacher/group was named but could not be resolved, no entry is emitted: the
+     * diagnostic already asks the user to choose, and an empty entry would silently
+     * widen the rule to the whole staff.
+     */
+    private static void emitTeacherTargets(
+            JsonNode node, List<TeacherTarget> targets, Attempt attempt,
+            Map<String, Object> extra) {
+        if (targets.isEmpty() && !hasTeacherTarget(node)) {
+            attempt.entries.add(entry(new LinkedHashMap<>(extra), null));
+            return;
+        }
+        for (TeacherTarget target : targets) {
+            Map<String, Object> params = new LinkedHashMap<>(extra);
+            target.writeTo(params);
+            attempt.entries.add(entry(params, null));
+        }
+    }
+
+    private static boolean hasTeacherTarget(JsonNode node) {
+        return node.hasNonNull("teacherId")
+                || node.hasNonNull("teacherGroupId")
+                || StringUtils.hasText(text(node, "teacherName"))
+                || StringUtils.hasText(text(node, "teacherGroupName"))
+                || !strings(node, "teacherNames").isEmpty();
+    }
+
+    /**
+     * "At least N free half-days" and "at least N whole free days" share this builder.
+     * The number is mandatory; the target may be one teacher, one group, or nobody
+     * (every teacher).
+     */
+    private static void buildTeacherFreeTime(
+            ConstraintType type, JsonNode node, Context context, Attempt attempt,
+            String field, String label, int totalUnits, String unitLabel) {
+        List<TeacherTarget> targets = resolveTeacherTargets(node, context, attempt, false);
+        Integer amount = number(node, field);
+        if (amount == null) {
+            attempt.missingData("缺少" + label, List.of(field));
+            return;
+        }
+        validateRange(type, field, amount, attempt);
+        if (totalUnits > 0 && amount > totalUnits) {
+            attempt.invalid("本学期只有 " + totalUnits + " 个" + unitLabel
+                            + "，不能要求 " + amount + " 个" + unitLabel + "无课",
+                    "请把数量调整到 1–" + totalUnits + "。", List.of(field));
+        }
+        Map<String, Object> extra = new LinkedHashMap<>();
+        extra.put(field, amount);
+        emitTeacherTargets(node, targets, attempt, extra);
     }
 
     private static void buildClassUnavailable(

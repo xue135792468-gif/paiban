@@ -13,6 +13,7 @@ import com.paiban.scheduling.solver.ConstraintSettings;
 import com.paiban.scheduling.solver.ConstraintSettings.Control;
 import com.paiban.substitution.plan.PlanSnapshot.DaySchedule;
 import com.paiban.substitution.plan.PlanSnapshot.ScheduledLesson;
+import java.time.DayOfWeek;
 import java.time.LocalDate;
 import java.time.temporal.IsoFields;
 import java.util.ArrayList;
@@ -432,7 +433,29 @@ public final class SwapPlanner {
             beforePenalty += ConstraintChecker.softPenalty(dayContext, beforeViews);
             afterPenalty += ConstraintChecker.softPenalty(dayContext, afterViews);
         }
+        if (hasWeeklyRules(search.snapshot)) {
+            Set<LocalDate> weeks = new LinkedHashSet<>();
+            dates.forEach(date -> weeks.add(date.with(DayOfWeek.MONDAY)));
+            for (LocalDate week : weeks) {
+                var weekContext = search.snapshot.context();
+                List<LessonView> beforeWeek = views(search.snapshot.weekLessons(week, List.of()));
+                List<LessonView> afterWeek = views(search.snapshot.weekLessons(week, moves));
+                if (introducesViolation(
+                        ConstraintChecker.checkWeeklyHard(weekContext, beforeWeek),
+                        ConstraintChecker.checkWeeklyHard(weekContext, afterWeek))) {
+                    return null;
+                }
+                beforePenalty += ConstraintChecker.weeklySoftPenalty(weekContext, beforeWeek);
+                afterPenalty += ConstraintChecker.weeklySoftPenalty(weekContext, afterWeek);
+            }
+        }
         return afterPenalty - beforePenalty;
+    }
+
+    /** Only these rules need a whole-week lesson list; short-circuit the extra work otherwise. */
+    private static boolean hasWeeklyRules(PlanSnapshot snapshot) {
+        return snapshot.settings().enabled(ConstraintType.TEACHER_FREE_HALF_DAYS)
+                || snapshot.settings().enabled(ConstraintType.TEACHER_FREE_FULL_DAYS);
     }
 
     private static boolean introducesViolation(

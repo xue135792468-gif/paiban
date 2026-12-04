@@ -69,7 +69,10 @@ public class RuleImpactService {
             ConstraintType.TEACHER_DAY_OFF,
             ConstraintType.TEACHER_PREFERRED_SLOT,
             ConstraintType.TEACHER_MAX_PER_DAY,
-            ConstraintType.TEACHER_MAX_CONSECUTIVE);
+            ConstraintType.TEACHER_MAX_CONSECUTIVE,
+            ConstraintType.TEACHER_FREE_HALF_DAYS,
+            ConstraintType.TEACHER_FREE_FULL_DAYS,
+            ConstraintType.TEACHER_HALF_DAY_CONSECUTIVE);
 
     /** Types whose one entry may name no class, meaning every class. */
     private static final Set<ConstraintType> CLASS_TARGETS = EnumSet.of(
@@ -425,7 +428,8 @@ public class RuleImpactService {
         Map<Long, ConstraintContext.PeriodView> periodMap = new HashMap<>();
         periodRows.forEach(period -> periodMap.put(period.getId(),
                 new ConstraintContext.PeriodView(
-                        period.getId(), period.getDayOfWeek(), period.getPeriodNo())));
+                        period.getId(), period.getDayOfWeek(), period.getPeriodNo(),
+                        com.paiban.scheduling.domain.HalfDay.isMorning(period.getStartTime()))));
         Map<Long, ConstraintContext.CourseView> courseMap = new HashMap<>();
         courseRows.forEach(course -> courseMap.put(course.getId(),
                 new ConstraintContext.CourseView(

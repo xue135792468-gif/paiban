@@ -225,7 +225,13 @@ describe('RuleSentenceEditor: subject first, then time, then requirement', () =>
     const wrapper = mountForm()
     await setSelect(wrapper, 'rule-subject', 'all-teachers')
     const labels = typeLabels(wrapper)
-    expect(labels).toEqual(['每天最多 N 节', '连续不超过 N 节'])
+    expect(labels).toEqual([
+      '每天最多 N 节',
+      '每周至少 N 个半天无课',
+      '每周至少 N 天完整无课',
+      '连续不超过 N 节',
+      '半天内尽量连堂',
+    ])
     wrapper.unmount()
   })
 

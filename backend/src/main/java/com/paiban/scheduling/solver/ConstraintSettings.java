@@ -82,10 +82,22 @@ public final class ConstraintSettings {
 
     private final Map<ConstraintType, Rule> rules;
     private final boolean defaultSpread;
+    /** Distinct weekdays that actually have periods; 0 when the caller supplied no timetable. */
+    private final int teachingDays;
+    /** Distinct (weekday, morning/afternoon) pairs that actually have periods. */
+    private final int halfDayCount;
 
     private ConstraintSettings(Map<ConstraintType, Rule> rules, boolean defaultSpread) {
+        this(rules, defaultSpread, 0, 0);
+    }
+
+    private ConstraintSettings(
+            Map<ConstraintType, Rule> rules, boolean defaultSpread,
+            int teachingDays, int halfDayCount) {
         this.rules = rules;
         this.defaultSpread = defaultSpread;
+        this.teachingDays = teachingDays;
+        this.halfDayCount = halfDayCount;
     }
 
     public static ConstraintSettings defaults() {
@@ -155,9 +167,31 @@ public final class ConstraintSettings {
         return defaultSpread;
     }
 
+    /** Distinct weekdays that actually have periods; 0 when no timetable was supplied. */
+    public int teachingDays() {
+        return teachingDays;
+    }
+
+    /** Distinct morning/afternoon halves that actually have periods. */
+    public int halfDayCount() {
+        return halfDayCount;
+    }
+
+    /** Attaches the timetable's real size so "free half-days / full days" rules can count. */
+    public ConstraintSettings withTimeGrid(int teachingDays, int halfDayCount) {
+        int days = Math.max(0, teachingDays);
+        int halves = Math.max(0, halfDayCount);
+        if (this.teachingDays == days && this.halfDayCount == halves) {
+            return this;
+        }
+        return new ConstraintSettings(rules, defaultSpread, days, halves);
+    }
+
     /** Returns a snapshot sharing these rules with {@code defaultSpread} toggled. */
     public ConstraintSettings withDefaultSpread(boolean enabled) {
-        return this.defaultSpread == enabled ? this : new ConstraintSettings(rules, enabled);
+        return this.defaultSpread == enabled
+                ? this
+                : new ConstraintSettings(rules, enabled, teachingDays, halfDayCount);
     }
 
     /** Shared by scoring, draft edits, publication and dated substitutions. */
@@ -328,6 +362,86 @@ public final class ConstraintSettings {
             return null;
         }
         return hard ? new Control(true, 0) : new Control(false, weight);
+    }
+
+    /** One minimum requirement for a teacher: the number and the control of the same row set. */
+    public record Minimum(int value, Control control) {}
+
+    /**
+     * The minimum that applies to one teacher for {@code type}, using the same
+     * specificity rule as thresholds: a concrete teacher row replaces a group row, and
+     * a group row replaces the global row. Within the winning level a hard requirement
+     * wins over every soft one, otherwise the highest soft weight wins; the largest
+     * number is the strictest because these rules are lower bounds ("at least N free
+     * half-days"). A blank {@code teacherId} means every teacher.
+     */
+    public Minimum minimumFor(ConstraintType type, Long teacherId, String valueField) {
+        Rule rule = rules.get(type);
+        if (rule == null) {
+            return null;
+        }
+        int bestTier = Integer.MAX_VALUE;
+        for (Requirement requirement : rule.requirements()) {
+            for (Map<String, Object> entry : requirement.entries()) {
+                if (ConstraintEntryMatcher.teacherOrAll(entry, teacherId)
+                        && intValue(entry.get(valueField)) != null) {
+                    bestTier = Math.min(bestTier, minimumTier(entry));
+                }
+            }
+        }
+        if (bestTier == Integer.MAX_VALUE) {
+            return null;
+        }
+        boolean hard = false;
+        int weight = -1;
+        for (Requirement requirement : rule.requirements()) {
+            if (minimumInTier(requirement, teacherId, valueField, bestTier) == null) {
+                continue;
+            }
+            if (requirement.hard()) {
+                hard = true;
+            } else {
+                weight = Math.max(weight, requirement.weight());
+            }
+        }
+        int best = -1;
+        for (Requirement requirement : rule.requirements()) {
+            if (hard ? !requirement.hard() : requirement.weight() != weight) {
+                continue;
+            }
+            Integer value = minimumInTier(requirement, teacherId, valueField, bestTier);
+            if (value != null) {
+                best = Math.max(best, value);
+            }
+        }
+        if (best < 0) {
+            return null;
+        }
+        return new Minimum(best, hard ? new Control(true, 0) : new Control(false, weight));
+    }
+
+    /** 0 = one concrete teacher, 1 = a teacher group, 2 = every teacher. */
+    private static int minimumTier(Map<String, Object> entry) {
+        if (entry.get(ConstraintParams.TEACHER_ID) == null) {
+            return 2;
+        }
+        return isGroupExpanded(entry) ? 1 : 0;
+    }
+
+    private static Integer minimumInTier(
+            Requirement requirement, Long teacherId, String valueField, int tier) {
+        Integer best = null;
+        for (Map<String, Object> entry : requirement.entries()) {
+            if (minimumTier(entry) != tier
+                    || !ConstraintEntryMatcher.teacherOrAll(entry, teacherId)) {
+                continue;
+            }
+            Integer value = intValue(entry.get(valueField));
+            if (value != null && (best == null || value > best)) {
+                best = value;
+            }
+        }
+        return best;
     }
 
     /**
@@ -562,6 +676,7 @@ public final class ConstraintSettings {
      */
     public String fingerprint() {
         StringBuilder text = new StringBuilder();
+        text.append(teachingDays).append('|').append(halfDayCount).append('|');
         List<ConstraintType> types = new ArrayList<>(rules.keySet());
         types.sort(Comparator.comparing(ConstraintType::name));
         for (ConstraintType type : types) {

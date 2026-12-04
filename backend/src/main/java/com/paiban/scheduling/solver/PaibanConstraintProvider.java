@@ -73,6 +73,11 @@ public class PaibanConstraintProvider implements ConstraintProvider {
                 lesson -> morningMissControl(s, lesson));
         addPreferredSlots(factory, constraints, s);
         addMaxConsecutive(factory, constraints, s);
+        addTeacherFreeTime(factory, constraints, s, ConstraintType.TEACHER_FREE_HALF_DAYS,
+                "minFreeHalfDays", s.halfDayCount(), PaibanConstraintProvider::halfDayKey);
+        addTeacherFreeTime(factory, constraints, s, ConstraintType.TEACHER_FREE_FULL_DAYS,
+                "minFreeFullDays", s.teachingDays(), PeriodSlot::getDayOfWeek);
+        addTeacherHalfDayConsecutive(factory, constraints, s);
         addProhibition(factory, constraints, s, ConstraintType.TEACHER_NO_FIRST_PERIOD,
                 lesson -> lesson.getPeriod().isFirstOfDay(),
                 lesson -> teacherControl(s, ConstraintType.TEACHER_NO_FIRST_PERIOD, lesson.getTeacherId()));
@@ -365,6 +370,79 @@ public class PaibanConstraintProvider implements ConstraintProvider {
                     .penalize(score(control))
                     .asConstraint(constraintName(type, control)));
         }
+    }
+
+    // ---------- teacher free time and half-day shape ----------
+
+    /**
+     * A teacher must keep at least N units free. For {@code TEACHER_FREE_HALF_DAYS} a unit
+     * is one morning/afternoon; for {@code TEACHER_FREE_FULL_DAYS} it is one whole day.
+     * Only units that actually exist in the timetable are counted, so a school that does
+     * not use Friday afternoon does not get a free half-day for it.
+     */
+    private void addTeacherFreeTime(
+            ConstraintFactory f, List<Constraint> out, ConstraintSettings s,
+            ConstraintType type, String valueField, int totalUnits,
+            Function<PeriodSlot, Integer> unitOf) {
+        if (totalUnits <= 0) {
+            return;
+        }
+        for (Control control : controlsOf(s, type)) {
+            out.add(f.forEach(Lesson.class)
+                    .filter(lesson -> lesson.getPeriod() != null)
+                    .groupBy(
+                            Lesson::getTeacherId,
+                            ConstraintCollectors.countDistinct(
+                                    lesson -> unitOf.apply(lesson.getPeriod())))
+                    .filter((teacherId, busy) -> {
+                        ConstraintSettings.Minimum min = s.minimumFor(type, teacherId, valueField);
+                        return min != null
+                                && control.equals(min.control())
+                                && busy > Math.max(0, totalUnits - min.value());
+                    })
+                    .penalize(score(control), (teacherId, busy) -> {
+                        ConstraintSettings.Minimum min = s.minimumFor(type, teacherId, valueField);
+                        return Math.max(1, busy - Math.max(0, totalUnits - min.value()));
+                    })
+                    .asConstraint(constraintName(type, control)));
+        }
+    }
+
+    /**
+     * Within one teacher's morning (or afternoon), lessons should form one contiguous
+     * run. Every existing period between the first and last lesson is a gap and costs
+     * one weight; lessons of different classes participate the same way. The slot join
+     * keeps a non-existent period number from being counted.
+     */
+    private void addTeacherHalfDayConsecutive(
+            ConstraintFactory f, List<Constraint> out, ConstraintSettings s) {
+        ConstraintType type = ConstraintType.TEACHER_HALF_DAY_CONSECUTIVE;
+        if (s.halfDayCount() <= 0) {
+            return;
+        }
+        for (Control control : controlsOf(s, type)) {
+            out.add(f.forEach(Lesson.class)
+                    .filter(lesson -> lesson.getPeriod() != null)
+                    .groupBy(
+                            Lesson::getTeacherId,
+                            lesson -> halfDayKey(lesson.getPeriod()),
+                            ConstraintCollectors.toList(
+                                    lesson -> lesson.getPeriod().getPeriodNo()))
+                    .join(PeriodSlot.class,
+                            Joiners.equal(
+                                    (teacherId, key, periodNos) -> key,
+                                    PaibanConstraintProvider::halfDayKey))
+                    .filter((teacherId, key, periodNos, slot) ->
+                            control.equals(s.match(type, entry ->
+                                    ConstraintEntryMatcher.teacherOrAll(entry, teacherId)))
+                                    && isInternalGap(periodNos, slot))
+                    .penalize(score(control))
+                    .asConstraint(constraintName(type, control)));
+        }
+    }
+
+    private static Integer halfDayKey(PeriodSlot period) {
+        return period.getDayOfWeek() * 2 + (period.isMorning() ? 0 : 1);
     }
 
     // ---------- preferred slots ----------

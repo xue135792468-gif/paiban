@@ -493,6 +493,8 @@ function onTypeChange() {
   local.amount = next.amount ? next.amount.defaultValue : null
   if (next.hardOnly) {
     local.strength = 'HARD'
+  } else if (next.defaultStrength) {
+    local.strength = next.defaultStrength
   }
   if (local.type !== CLASS_UNAVAILABLE) {
     local.exceptionClassIds = []

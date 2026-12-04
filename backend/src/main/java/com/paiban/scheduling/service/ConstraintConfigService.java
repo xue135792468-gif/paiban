@@ -442,7 +442,11 @@ public class ConstraintConfigService {
                 rows.add(row);
             }
         }
-        return ConstraintSettings.from(configs, rows, objectMapper);
+        ConstraintSettings built = ConstraintSettings.from(configs, rows, objectMapper);
+        if (needsTimeGrid(built)) {
+            built = withTimeGrid(built, semesterId);
+        }
+        return built;
     }
 
     private String writeParams(Map<String, Object> params) {
@@ -508,10 +512,35 @@ public class ConstraintConfigService {
         List<ConstraintConfig> enabled = all.stream().filter(ConstraintConfig::isEnabled).toList();
         ConstraintSettings built = ConstraintSettings.from(
                 enabled, expandEntries(semesterId, rawEntries), objectMapper);
+        if (needsTimeGrid(built)) {
+            built = withTimeGrid(built, semesterId);
+        }
         if (!applyDefaultSpread) {
             return built;
         }
         return built.withDefaultSpread(!isDefaultSpreadDisabled(all, rawEntries));
+    }
+
+    /** All three teacher rest/shape rules read the timetable's half-day grid. */
+    private static boolean needsTimeGrid(ConstraintSettings settings) {
+        return settings.enabled(ConstraintType.TEACHER_FREE_HALF_DAYS)
+                || settings.enabled(ConstraintType.TEACHER_FREE_FULL_DAYS)
+                || settings.enabled(ConstraintType.TEACHER_HALF_DAY_CONSECUTIVE);
+    }
+
+    /**
+     * The real size of this semester's timetable, attached only when a rule needs it.
+     * A half-day follows the same noon boundary as the prebuilt 上午/下午 time groups.
+     */
+    private ConstraintSettings withTimeGrid(ConstraintSettings settings, Long semesterId) {
+        Set<Integer> days = new HashSet<>();
+        Set<String> halves = new HashSet<>();
+        for (Period period : periods.findBySemesterIdOrderByDayOfWeekAscPeriodNoAsc(semesterId)) {
+            days.add(period.getDayOfWeek());
+            halves.add(period.getDayOfWeek() + ":"
+                    + com.paiban.scheduling.domain.HalfDay.isMorning(period.getStartTime()));
+        }
+        return settings.withTimeGrid(days.size(), halves.size());
     }
 
     private boolean isDefaultSpreadDisabled(
@@ -661,16 +690,24 @@ public class ConstraintConfigService {
             new ScalarSpec("courseId", List.of("beforePeriodNo")));
 
     /** Periods, grades and administrative classes that exist in the semester being saved. */
-    private record SemesterScope(Set<String> slots, Set<Long> classes, Set<Long> grades) {
+    private record SemesterScope(Set<String> slots, Set<Long> classes, Set<Long> grades,
+                                 int teachingDays, int halfDays) {
 
         SemesterScope(List<Period> periods, List<AdminClass> adminClasses, List<Grade> gradeRows) {
             this(periods.stream()
-                    .map(period -> key(period.getDayOfWeek(), period.getPeriodNo()))
-                    .collect(java.util.stream.Collectors.toCollection(LinkedHashSet::new)),
+                            .map(period -> key(period.getDayOfWeek(), period.getPeriodNo()))
+                            .collect(java.util.stream.Collectors.toCollection(LinkedHashSet::new)),
                     adminClasses.stream().map(AdminClass::getId)
                             .collect(java.util.stream.Collectors.toCollection(LinkedHashSet::new)),
                     gradeRows.stream().map(Grade::getId)
-                            .collect(java.util.stream.Collectors.toCollection(LinkedHashSet::new)));
+                            .collect(java.util.stream.Collectors.toCollection(LinkedHashSet::new)),
+                    (int) periods.stream().map(Period::getDayOfWeek).distinct().count(),
+                    (int) periods.stream()
+                            .map(period -> period.getDayOfWeek() + ":"
+                                    + com.paiban.scheduling.domain.HalfDay.isMorning(
+                                            period.getStartTime()))
+                            .distinct()
+                            .count());
         }
 
         static String key(Integer dayOfWeek, Integer periodNo) {
@@ -1503,6 +1540,12 @@ public class ConstraintConfigService {
                 }
             }
             case TEACHER_DAY_OFF -> requireDay(location, params, timetable, errors);
+            case TEACHER_FREE_HALF_DAYS -> requireAtMost(
+                    location, params, "minFreeHalfDays", "至少无课半天数",
+                    timetable.halfDays(), "本学期只有 " + timetable.halfDays() + " 个半天", errors);
+            case TEACHER_FREE_FULL_DAYS -> requireAtMost(
+                    location, params, "minFreeFullDays", "至少完整无课天数",
+                    timetable.teachingDays(), "本学期只有 " + timetable.teachingDays() + " 个教学日", errors);
             case MAIN_SUBJECT_MORNING ->
                     requirePeriodNo(location, params, "beforePeriodNo", "上午截止节次", timetable, errors);
             default -> {
@@ -1647,6 +1690,21 @@ public class ConstraintConfigService {
         Integer periodNo = ConstraintSettings.intValue(params.get(field));
         if (periodNo == null || !timetable.hasPeriodNo(periodNo)) {
             errors.add(location + ": 参数「" + label + "」第" + periodNo + "节不在本学期作息范围内");
+        }
+    }
+
+    /** A count of free units cannot exceed what the timetable actually has. */
+    private void requireAtMost(
+            String location, Map<String, Object> params, String field, String label,
+            int max, String maximumText, List<String> errors) {
+        if (max <= 0) {
+            errors.add(location + ": 该学期还没有作息安排，无法校验「" + label + "」；请先配置作息");
+            return;
+        }
+        Integer value = ConstraintSettings.intValue(params.get(field));
+        if (value != null && value > max) {
+            errors.add(location + ": 参数「" + label + "」不能大于 " + max
+                    + "（" + maximumText + "）");
         }
     }
 

@@ -382,7 +382,8 @@ public class TimetableProblemBuilder {
                         period.getDayOfWeek(),
                         period.getPeriodNo(),
                         period.getPeriodNo() == firstPeriod.get(period.getDayOfWeek()),
-                        period.getPeriodNo() == lastPeriod.get(period.getDayOfWeek())))
+                        period.getPeriodNo() == lastPeriod.get(period.getDayOfWeek()),
+                        com.paiban.scheduling.domain.HalfDay.isMorning(period.getStartTime())))
                 .sorted(Comparator.comparingInt(PeriodSlot::getDayOfWeek)
                         .thenComparingInt(PeriodSlot::getPeriodNo))
                 .toList();

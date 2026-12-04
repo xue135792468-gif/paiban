@@ -23,7 +23,7 @@ import java.util.Objects;
 import java.util.Set;
 
 /**
- * The single implementation of the 18 active preset rules. The draft validator and
+ * The single implementation of the 22 active preset rules. The draft validator and
  * the published-timetable verifier both call this class; neither owns a copy of the
  * rule definitions.
  *
@@ -66,6 +66,24 @@ public final class ConstraintChecker {
      */
     public static List<ConstraintViolation> checkHardFast(ConstraintContext ctx, List<LessonView> lessons) {
         return checkInternal(ctx, lessons, null, true);
+    }
+
+    /**
+     * Weekly rules only, for callers that hold a one-day context: the lesson list must
+     * cover a whole week, while {@code ctx} may carry the full reference data. The
+     * substitution planner calls this once per affected week and keeps its per-day pass
+     * free of weekly counts.
+     */
+    public static List<ConstraintViolation> checkWeeklyHard(
+            ConstraintContext ctx, List<LessonView> weekLessons) {
+        List<ConstraintViolation> out = new ArrayList<>();
+        checkTeacherFreeTime(ctx, ctx.settings(), weekLessons, null, out);
+        return out;
+    }
+
+    /** Weekly free-time soft cost; the counterpart of {@link #checkWeeklyHard}. */
+    public static int weeklySoftPenalty(ConstraintContext ctx, List<LessonView> weekLessons) {
+        return teacherFreeTimeSoft(ctx, ctx.settings(), weekLessons);
     }
 
     private static List<ConstraintViolation> checkInternal(
@@ -206,7 +224,8 @@ public final class ConstraintChecker {
      * in one class would report a conflict that already existed elsewhere.
      */
     private record Touched(Set<Long> lessons, Set<String> teacherDay, Set<String> classDay,
-                           Set<String> classCourseDay, Set<String> teacherPeriods) {
+                           Set<String> classCourseDay, Set<String> teacherPeriods,
+                           Set<Long> teachers, Set<String> teacherHalfDay) {
 
         boolean any() {
             return !lessons.isEmpty();
@@ -219,6 +238,8 @@ public final class ConstraintChecker {
         Set<String> classDay = new HashSet<>();
         Set<String> classCourseDay = new HashSet<>();
         Set<String> teacherPeriods = new HashSet<>();
+        Set<Long> teachers = new HashSet<>();
+        Set<String> teacherHalfDay = new HashSet<>();
         for (LessonView lesson : lessons) {
             if (!affectedLessonIds.contains(lesson.id())) {
                 continue;
@@ -231,9 +252,13 @@ public final class ConstraintChecker {
             classDay.add(lessonKey(lesson.classId(), period.dayOfWeek()));
             classCourseDay.add(lessonKey(lesson.classId(), lesson.courseId(), period.dayOfWeek()));
             teacherPeriods.add(lessonKey(lesson.teacherId(), period.dayOfWeek()));
+            if (lesson.teacherId() != null) {
+                teachers.add(lesson.teacherId());
+            }
+            teacherHalfDay.add(teacherHalfDayKey(lesson.teacherId(), period));
         }
         return new Touched(new HashSet<>(affectedLessonIds), teacherDay, classDay,
-                classCourseDay, teacherPeriods);
+                classCourseDay, teacherPeriods, teachers, teacherHalfDay);
     }
 
     private static void checkAggregates(
@@ -369,6 +394,12 @@ public final class ConstraintChecker {
         checkConsecutive(ctx, s, classCourseDay, touched, out);
         checkClassGap(ctx, s, classDay, touched, out);
         checkTeacherMaxConsecutive(ctx, s, teacherPeriods, touched, out);
+        if (ctx.singleDayOfWeek() == null) {
+            // These are weekly counts; a one-day substitution context would count the
+            // whole week's available halves against one day of lessons.
+            checkTeacherFreeTime(ctx, s, lessons, touched, out);
+        }
+        checkTeacherHalfDayConsecutive(ctx, s, lessons, touched, out);
         checkCourseFixedSlots(ctx, lessons, touched, out);
     }
 
@@ -538,8 +569,157 @@ public final class ConstraintChecker {
         }
     }
 
-    // ---------------------------------------------------------------- soft score
+    /**
+     * At least N free half-days (or N whole days) per teacher. A unit counts as free only
+     * when no lesson occupies it, and only units that exist in this semester's timetable
+     * are counted. {@code touched} narrows the report to teachers whose lessons changed;
+     * their whole week is still recomputed, because moving one lesson changes the count.
+     */
+    private static void checkTeacherFreeTime(
+            ConstraintContext ctx, ConstraintSettings s, List<LessonView> lessons,
+            Touched touched, List<ConstraintViolation> out) {
+        if (s.requirements(ConstraintType.TEACHER_FREE_HALF_DAYS).isEmpty()
+                && s.requirements(ConstraintType.TEACHER_FREE_FULL_DAYS).isEmpty()) {
+            return;
+        }
+        Map<Long, Set<String>> busyHalves = new HashMap<>();
+        Map<Long, Set<Integer>> busyDays = new HashMap<>();
+        for (LessonView lesson : lessons) {
+            PeriodView period = periodOf(ctx, lesson);
+            if (period == null || lesson.teacherId() == null) {
+                continue;
+            }
+            busyHalves.computeIfAbsent(lesson.teacherId(), key -> new HashSet<>())
+                    .add(halfDayKey(period));
+            busyDays.computeIfAbsent(lesson.teacherId(), key -> new HashSet<>())
+                    .add(period.dayOfWeek());
+        }
+        int totalHalfDays = (int) ctx.periods().values().stream()
+                .map(ConstraintChecker::halfDayKey).distinct().count();
+        int totalDays = (int) ctx.periods().values().stream()
+                .mapToInt(PeriodView::dayOfWeek).distinct().count();
+        if (totalHalfDays <= 0 || totalDays <= 0) {
+            return;
+        }
+        Set<Long> teacherIds = new LinkedHashSet<>(busyHalves.keySet());
+        if (touched == null) {
+            // A teacher with no lesson still has every half free; include the reference
+            // list so an impossible minimum after a timetable change is still reported.
+            teacherIds.addAll(ctx.teachers().keySet());
+        }
+        for (Long teacherId : teacherIds) {
+            if (touched != null && !touched.teachers().contains(teacherId)) {
+                continue;
+            }
+            addFreeTimeViolation(s, teacherId, ConstraintType.TEACHER_FREE_HALF_DAYS,
+                    "minFreeHalfDays", totalHalfDays - busyHalves.getOrDefault(teacherId, Set.of()).size(),
+                    totalHalfDays, "个半天无课", ctx, out);
+            addFreeTimeViolation(s, teacherId, ConstraintType.TEACHER_FREE_FULL_DAYS,
+                    "minFreeFullDays", totalDays - busyDays.getOrDefault(teacherId, Set.of()).size(),
+                    totalDays, "天完整无课", ctx, out);
+        }
+    }
 
+    private static void addFreeTimeViolation(
+            ConstraintSettings s, Long teacherId, ConstraintType type, String valueField,
+            int freeUnits, int totalUnits, String unitLabel,
+            ConstraintContext ctx, List<ConstraintViolation> out) {
+        ConstraintSettings.Minimum min = s.minimumFor(type, teacherId, valueField);
+        if (min == null || !min.control().hard() || min.value() <= 0) {
+            return;
+        }
+        if (freeUnits >= min.value()) {
+            return;
+        }
+        out.add(new ConstraintViolation(type.name(),
+                teacherName(ctx, teacherId) + " 每周只有 " + Math.max(0, freeUnits) + " " + unitLabel
+                        + "，少于要求的 " + min.value() + "（本学期共 " + totalUnits + "）",
+                null, true, type.name() + "|" + teacherId, min.value() - Math.max(0, freeUnits)));
+    }
+
+    /**
+     * Every existing period between a teacher's first and last lesson in one half-day is
+     * a gap. Lessons of different classes are treated the same: the rule is about the
+     * teacher's own half-day shape, not about one class's timetable.
+     */
+    private static void checkTeacherHalfDayConsecutive(
+            ConstraintContext ctx, ConstraintSettings s, List<LessonView> lessons,
+            Touched touched, List<ConstraintViolation> out) {
+        Map<String, List<LessonView>> buckets = new HashMap<>();
+        for (LessonView lesson : lessons) {
+            PeriodView period = periodOf(ctx, lesson);
+            if (period == null || lesson.teacherId() == null) {
+                continue;
+            }
+            buckets.computeIfAbsent(teacherHalfDayKey(lesson.teacherId(), period),
+                    key -> new ArrayList<>()).add(lesson);
+        }
+        for (Map.Entry<String, List<LessonView>> entry : buckets.entrySet()) {
+            if (touched != null && !touched.teacherHalfDay().contains(entry.getKey())) {
+                continue;
+            }
+            Long teacherId = objectIdOf(entry.getKey());
+            Control control = s.match(ConstraintType.TEACHER_HALF_DAY_CONSECUTIVE,
+                    candidate -> ConstraintEntryMatcher.teacherOrAll(candidate, teacherId));
+            if (control == null || !control.hard()) {
+                continue;
+            }
+            int gaps = teacherHalfDayGaps(ctx, entry.getValue());
+            if (gaps <= 0) {
+                continue;
+            }
+            PeriodView period = periodOf(ctx, entry.getValue().get(0));
+            out.add(new ConstraintViolation("TEACHER_HALF_DAY_CONSECUTIVE",
+                    teacherName(ctx, teacherId) + " 的 " + halfDayLabel(period)
+                            + "有 " + gaps + " 个空节，没有连堂",
+                    null, true, "TEACHER_HALF_DAY_CONSECUTIVE|" + entry.getKey(), gaps));
+        }
+    }
+
+    private static int teacherHalfDayGaps(ConstraintContext ctx, List<LessonView> rows) {
+        PeriodView first = periodOf(ctx, rows.get(0));
+        if (first == null) {
+            return 0;
+        }
+        Set<Integer> used = new LinkedHashSet<>();
+        for (LessonView lesson : rows) {
+            PeriodView period = periodOf(ctx, lesson);
+            if (period != null) {
+                used.add(period.periodNo());
+            }
+        }
+        List<Integer> existing = ctx.periods().values().stream()
+                .filter(period -> period.dayOfWeek() == first.dayOfWeek()
+                        && period.morning() == first.morning())
+                .map(PeriodView::periodNo)
+                .toList();
+        return internalGapCount(used, existing);
+    }
+
+    private static int internalGapCount(Set<Integer> used, List<Integer> existing) {
+        if (used.isEmpty()) {
+            return 0;
+        }
+        int first = used.stream().mapToInt(Integer::intValue).min().orElse(0);
+        int last = used.stream().mapToInt(Integer::intValue).max().orElse(0);
+        int gaps = 0;
+        for (Integer periodNo : existing) {
+            if (periodNo > first && periodNo < last && !used.contains(periodNo)) {
+                gaps++;
+            }
+        }
+        return gaps;
+    }
+
+    private static String halfDayKey(PeriodView period) {
+        return lessonKey(period.dayOfWeek(), period.morning() ? "AM" : "PM");
+    }
+
+    private static String teacherHalfDayKey(Long teacherId, PeriodView period) {
+        return lessonKey(teacherId, period.dayOfWeek(), period.morning() ? "AM" : "PM");
+    }
+
+    // ---------------------------------------------------------------- soft score
     /**
      * Independent soft-constraint score. Every enabled soft requirement contributes its
      * own weight per violation fact; overlapping requirements for one fact are resolved
@@ -644,6 +824,27 @@ public final class ConstraintChecker {
                 total += gap.weight() * internalGapCount(ctx, rows);
             }
         }
+
+        if (ctx.singleDayOfWeek() == null) {
+            total += teacherFreeTimeSoft(ctx, settings, lessons);
+        }
+        Map<String, List<LessonView>> teacherHalfDay = new HashMap<>();
+        for (LessonView lesson : lessons) {
+            PeriodView period = periodOf(ctx, lesson);
+            if (period == null || lesson.teacherId() == null) {
+                continue;
+            }
+            teacherHalfDay.computeIfAbsent(teacherHalfDayKey(lesson.teacherId(), period),
+                    key -> new ArrayList<>()).add(lesson);
+        }
+        for (Map.Entry<String, List<LessonView>> entry : teacherHalfDay.entrySet()) {
+            Long teacherId = objectIdOf(entry.getKey());
+            Control control = settings.match(ConstraintType.TEACHER_HALF_DAY_CONSECUTIVE,
+                    candidate -> ConstraintEntryMatcher.teacherOrAll(candidate, teacherId));
+            if (control != null && !control.hard()) {
+                total += control.weight() * teacherHalfDayGaps(ctx, entry.getValue());
+            }
+        }
         if (settings.defaultSpread()) {
             for (List<LessonView> rows : classDay.values()) {
                 int count = rows.size();
@@ -687,6 +888,62 @@ public final class ConstraintChecker {
 
     private static int softHit(Control control, boolean fact) {
         return fact && control != null && !control.hard() ? control.weight() : 0;
+    }
+
+    /** Soft cost of a lower bound that is not met; zero when the teacher has enough free units. */
+    private static int softFreeTime(
+            ConstraintSettings settings, Long teacherId, ConstraintType type,
+            String valueField, int freeUnits) {
+        ConstraintSettings.Minimum min = settings.minimumFor(type, teacherId, valueField);
+        if (min == null || min.control().hard()) {
+            return 0;
+        }
+        int free = Math.max(0, freeUnits);
+        return min.control().weight() * Math.max(0, min.value() - free);
+    }
+
+    /**
+     * Weekly free-time soft cost for one lesson set. Kept separate from
+     * {@link #softPenalty} so the substitution planner can evaluate a whole week while
+     * its day-level pass skips these weekly counts.
+     */
+    private static int teacherFreeTimeSoft(
+            ConstraintContext ctx, ConstraintSettings settings, List<LessonView> lessons) {
+        if (settings.requirements(ConstraintType.TEACHER_FREE_HALF_DAYS).isEmpty()
+                && settings.requirements(ConstraintType.TEACHER_FREE_FULL_DAYS).isEmpty()) {
+            return 0;
+        }
+        Map<Long, Set<String>> busyHalves = new HashMap<>();
+        Map<Long, Set<Integer>> busyDays = new HashMap<>();
+        for (LessonView lesson : lessons) {
+            PeriodView period = periodOf(ctx, lesson);
+            if (period == null || lesson.teacherId() == null) {
+                continue;
+            }
+            busyHalves.computeIfAbsent(lesson.teacherId(), key -> new HashSet<>())
+                    .add(halfDayKey(period));
+            busyDays.computeIfAbsent(lesson.teacherId(), key -> new HashSet<>())
+                    .add(period.dayOfWeek());
+        }
+        int totalHalfDays = (int) ctx.periods().values().stream()
+                .map(ConstraintChecker::halfDayKey).distinct().count();
+        int totalDays = (int) ctx.periods().values().stream()
+                .mapToInt(PeriodView::dayOfWeek).distinct().count();
+        if (totalHalfDays <= 0 || totalDays <= 0) {
+            return 0;
+        }
+        int total = 0;
+        Set<Long> teacherIds = new LinkedHashSet<>(busyHalves.keySet());
+        teacherIds.addAll(ctx.teachers().keySet());
+        for (Long teacherId : teacherIds) {
+            total += softFreeTime(settings, teacherId, ConstraintType.TEACHER_FREE_HALF_DAYS,
+                    "minFreeHalfDays",
+                    totalHalfDays - busyHalves.getOrDefault(teacherId, Set.of()).size());
+            total += softFreeTime(settings, teacherId, ConstraintType.TEACHER_FREE_FULL_DAYS,
+                    "minFreeFullDays",
+                    totalDays - busyDays.getOrDefault(teacherId, Set.of()).size());
+        }
+        return total;
     }
 
     /**
@@ -943,6 +1200,13 @@ public final class ConstraintChecker {
                 ? DAY_NAMES[period.dayOfWeek()]
                 : "周" + period.dayOfWeek();
         return day + "第" + period.periodNo() + "节";
+    }
+
+    private static String halfDayLabel(PeriodView period) {
+        String day = period.dayOfWeek() >= 1 && period.dayOfWeek() <= 7
+                ? DAY_NAMES[period.dayOfWeek()]
+                : "周" + period.dayOfWeek();
+        return day + (period.morning() ? "上午" : "下午");
     }
 
     /** Evaluates all {@code COURSE_FIXED_SLOT} rules across the given context and lessons. */

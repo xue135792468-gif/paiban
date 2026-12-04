@@ -57,6 +57,20 @@ public final class ConstraintEntryMatcher {
         return Objects.equals(ConstraintParams.teacherId(entry), teacherId);
     }
 
+    /**
+     * A blank teacher means every teacher; otherwise it must be this one. This is the
+     * teacher-target counterpart of {@link #courseOrAll} and is used by the teacher-wide
+     * rest/consecutive rules, whose one row may cover the whole staff.
+     */
+    public static boolean teacherOrAll(Map<String, Object> entry, Long teacherId) {
+        Object raw = entry.get(ConstraintParams.TEACHER_ID);
+        if (raw == null) {
+            return true;
+        }
+        Long configured = ConstraintSettings.longValue(raw);
+        return configured != null && Objects.equals(configured, teacherId);
+    }
+
     public static boolean day(Map<String, Object> entry, int dayOfWeek) {
         return Objects.equals(ConstraintParams.dayOfWeek(entry), dayOfWeek);
     }
